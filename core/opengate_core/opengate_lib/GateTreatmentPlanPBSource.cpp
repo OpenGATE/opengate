@@ -15,7 +15,6 @@ GateTreatmentPlanPBSource::GateTreatmentPlanPBSource() : GateVSource() {
   fEngine = nullptr;
   fDistriGeneral = nullptr;
   fSortedSpotGenerationFlag = false;
-  fPDF = nullptr;
   fTotalNumberOfSpots = 0;
 }
 
@@ -31,13 +30,12 @@ void GateTreatmentPlanPBSource::InitializeUserInfo(py::dict &user_info) {
   auto &ll = GetThreadLocalDataTPSource();
   // Create single particle source only once. Parameters are then updated for
   // the different spots.
-  ll.fSPS_PB = new GateSingleParticleSourcePencilBeam(std::string(),
-                                                      fAttachedToVolumeName);
+  ll.fSPS_PB = std::make_unique<GateSingleParticleSourcePencilBeam>(
+    std::string(), fAttachedToVolumeName);
 
   // common to all spots
   InitializeParticle(user_info);
-  std::vector<double> mPDFVector = DictGetVecDouble(user_info, "pdf");
-  fPDF = mPDFVector.data(); // returns pointer to first element of the array
+  const auto pdf = DictGetVecDouble(user_info, "pdf");
   fSortedSpotGenerationFlag = DictGetBool(user_info, "sorted_spot_generation");
 
   // vectors with info for each spot
@@ -55,7 +53,7 @@ void GateTreatmentPlanPBSource::InitializeUserInfo(py::dict &user_info) {
                               0); // keep track for debug
 
   // Init the random fEngine
-  InitRandomEngine();
+  InitRandomEngine(pdf);
   // assign n_particles to each spot, in case of sorted generation
   if (fSortedSpotGenerationFlag) {
     InitNbPrimariesVec();
@@ -71,10 +69,11 @@ void GateTreatmentPlanPBSource::InitNbPrimariesVec() {
     ++ll.fNbIonsToGenerate[bin];
   }
 }
-void GateTreatmentPlanPBSource::InitRandomEngine() {
-  fEngine = new CLHEP::HepJamesRandom();
-  fDistriGeneral =
-      new CLHEP::RandGeneral(fEngine, fPDF, fTotalNumberOfSpots, 0);
+void GateTreatmentPlanPBSource::InitRandomEngine(const std::vector<double>& pdf) {
+  auto engine = std::make_unique<CLHEP::HepJamesRandom>();
+  fEngine = engine.get();
+  fDistriGeneral = std::make_unique<CLHEP::RandGeneral>(
+        engine.release(), pdf.data(), fTotalNumberOfSpots, 0);
 }
 
 double GateTreatmentPlanPBSource::CalcNextTime(double current_simulation_time) {

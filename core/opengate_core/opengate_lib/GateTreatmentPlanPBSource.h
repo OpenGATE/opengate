@@ -16,6 +16,7 @@
 #include "GateSingleParticleSourcePencilBeam.h"
 #include "GateVSource.h"
 #include <pybind11/stl.h>
+#include <memory>
 
 namespace py = pybind11;
 
@@ -38,7 +39,7 @@ public:
 protected:
   // thread local structure
   struct threadLocalTPSource {
-    GateSingleParticleSourcePencilBeam *fSPS_PB = nullptr;
+    std::unique_ptr<GateSingleParticleSourcePencilBeam> fSPS_PB = nullptr;
     std::vector<int> fNbIonsToGenerate;
     std::vector<int> fNbGeneratedSpots;
     int fCurrentSpot = 0;
@@ -51,12 +52,11 @@ protected:
 
   // variables common to all spots
   CLHEP::HepRandomEngine *fEngine;
-  CLHEP::RandGeneral *fDistriGeneral;
+  std::unique_ptr<CLHEP::RandGeneral> fDistriGeneral;
   G4String fParticleType;
   bool fSortedSpotGenerationFlag;
 
   // vectors collecting spot-specific variables
-  double *fPDF;
   std::vector<double> fSpotWeight;
   std::vector<double> fSpotEnergy;
   std::vector<double> fSigmaEnergy;
@@ -80,7 +80,7 @@ protected:
                          const G4RotationMatrix &localRot);
   void InitializeParticle(py::dict &user_info);
   void InitializeIon(py::dict &user_info);
-  void InitRandomEngine();
+  void InitRandomEngine(const std::vector<double>& pdf);
   void InitNbPrimariesVec();
 };
 #endif // GateTreatmentPlanPBSource_h
