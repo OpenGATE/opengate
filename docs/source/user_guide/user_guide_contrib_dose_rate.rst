@@ -41,6 +41,12 @@ CLI options
                                       score them with TLE (default: from JSON or
                                       on). Off: their energy is deposited along
                                       the electron tracks.
+      --voxel-navigation [auto|nested|regular]
+                                      Navigation in the CT voxels (default: from
+                                      JSON or 'auto'). auto: 'regular' for the
+                                      photons scored with TLE (gamma_tle, and the
+                                      gamma part of vrt), 'nested' in the other
+                                      modes.
       -t, --threads INTEGER           Number of threads (default: from JSON or 4).
       -o, --output_folder PATH        Output folder. Default is auto-named based
                                       on mode (e.g. output_vrt, output_analog,
@@ -86,6 +92,7 @@ Parameter descriptions:
   - Single-component modes: ``"e-"``, ``"gamma_tle"``, or ``"gamma"``.
 - **e_factor** (or ``e-factor``): In VRT mode, the reduction factor for electron histories (``activity_e = activity / e_factor``, default: 10.0).
 - **bremsstrahlung**: In ``e-`` and VRT modes, create the bremsstrahlung photons of the electrons and score them with TLE (default: ``true``). With ``false``, their energy is deposited along the electron tracks and never reaches other organs: the dose outside the source is then underestimated, especially for pure beta emitters such as Y-90.
+- **voxel_navigation**: Navigation in the CT voxels: ``"auto"`` (default), ``"nested"`` or ``"regular"`` (see :ref:`image-volume-voxel-navigation`). With ``"auto"``, the ``gamma_tle`` simulation (alone or in VRT mode) uses ``"regular"``: one step crosses all the consecutive voxels of the same material, and the TLE deposit of a step is split among the dose voxels it crosses. The dose is the same as with ``"nested"``, and the simulation is about twice as efficient. The other modes use ``"nested"``: the electrons gain nothing from the regular navigation, and the ``DoseActor`` (``analog`` and ``gamma`` modes) puts the deposit of a step at one point of the step, which may then be far from the interaction.
 - **number_of_threads**: Number of worker threads (default: 4).
 - **visu**: Set to ``true`` to generate a VRML visualization for debugging (forces 1 thread).
 

@@ -52,6 +52,14 @@ CONTEXT_SETTINGS = dict(help_option_names=["-h", "--help"])
     "with TLE (default: from JSON or on). Off: their energy is deposited along the electron tracks.",
 )
 @click.option(
+    "--voxel-navigation",
+    type=click.Choice(["auto", "nested", "regular"], case_sensitive=False),
+    default=None,
+    help="Navigation in the CT voxels (default: from JSON or 'auto'). auto: 'regular' "
+    "for the photons scored with TLE (gamma_tle, and the gamma part of vrt), "
+    "'nested' in the other modes.",
+)
+@click.option(
     "--threads",
     "-t",
     default=None,
@@ -86,6 +94,7 @@ def go(
     radionuclide,
     e_factor,
     bremsstrahlung,
+    voxel_navigation,
     threads,
     output_folder,
     visu,
@@ -170,6 +179,11 @@ def go(
         param.bremsstrahlung = bremsstrahlung
     elif "bremsstrahlung" not in param or param.bremsstrahlung is None:
         param.bremsstrahlung = True
+
+    if voxel_navigation is not None:
+        param.voxel_navigation = voxel_navigation
+    elif "voxel_navigation" not in param or param.voxel_navigation is None:
+        param.voxel_navigation = "auto"
 
     if not hasattr(param, "verbose"):
         param.verbose = True
