@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 
 import pathlib
+from opengate.exception import warning
 from opengate.geometry.materials import HounsfieldUnit_to_material
 from opengate.image import get_translation_between_images_center, read_image_info
 from opengate.logger import INFO
@@ -100,6 +101,11 @@ def create_simulation(param):
     - bremsstrahlung (optional, default True): in "e-" mode, create the bremsstrahlung
       photons and score them with the track-length estimator (TLE). Otherwise, the
       bremsstrahlung energy is deposited along the electron tracks.
+    - voxel_navigation (optional, default "auto"): navigation in the CT voxels,
+      "nested", "regular" or "auto". "auto": "regular" in "gamma_tle" mode (same
+      dose, about twice as efficient, the TLE deposit of a step is split among the
+      dose voxels it crosses), "nested" in the other modes (no gain for the
+      electrons, and the DoseActor puts the deposit of a step at one point).
     """
     # create the simulation
     sim = Simulation()
@@ -204,6 +210,28 @@ def create_simulation(param):
         source.particle = "gamma"
         set_source_energy_spectrum(source, param.radionuclide)
         sim.physics_manager.set_production_cut("ct", "all", 1 * m)
+
+    # navigation in the CT voxels
+    voxel_navigation = param.get("voxel_navigation") or "auto"
+    if voxel_navigation == "auto":
+        voxel_navigation = "regular" if param.mode == "gamma_tle" else "nested"
+    if voxel_navigation not in ("nested", "regular"):
+        raise ValueError(
+            f"voxel_navigation must be 'auto', 'nested' or 'regular', "
+            f"not '{voxel_navigation}'"
+        )
+    if voxel_navigation == "regular" and param.mode in ("", "gamma"):
+        # the DoseActor puts the deposit of a step at one point of the step,
+        # and a step may cross many voxels with the regular navigation
+        warning(
+            f"voxel_navigation 'regular' in mode '{param.mode or 'analog'}': the "
+            f"photon deposits are spread along steps that may cross many voxels. "
+            f"Use 'nested' (or 'auto') in this mode."
+        )
+    if not sim.visu:
+        ct.voxel_navigation = voxel_navigation
+        if param.verbose:
+            print(f"Voxel navigation in the CT: {voxel_navigation}")
 
     # add dose actor (get the same size as the source)
     source_info = read_image_info(param.activity_image)
