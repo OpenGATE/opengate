@@ -553,10 +553,20 @@ The data come from the package `radionuclide-data <https://github.com/OpenGATE/r
 If the database does not have the radionuclide or the spectrum type, `get_spectrum` stops with an
 error (it never returns an empty spectrum).
 
-The default is ``["ensdf", "icrp107"]``: ENSDF, so that a source with a spectrum emits the same as
-an ion source, and ICRP 107 when ENSDF has no absolute intensities. For the beta+ spectra the
-default is ``["icrp107", "ensdf"]`` (many ENSDF beta+ spectra do not integrate to the beta+
-intensities, see the deep dive :ref:`deep-dive-radionuclide-data`).
+``database`` has no default: the yields differ by several % between the databases (Lu177: ICRP 107 is
+3 to 6 % above ENSDF and DDEP), so the choice must appear in the script. Without it, `get_spectrum`
+stops with an error. Some guidance (see the deep dive :ref:`deep-dive-radionuclide-data`):
+
+* "ensdf": the same data as an ion source (radioactive decay of Geant4). With
+  ``["ensdf", "icrp107"]``, ICRP 107 is used for the about 180 nuclides for which ENSDF has no
+  absolute intensities.
+* "icrp107": to compare with the ICRP dose coefficients, which are computed with it.
+* "ddep": the metrology tables, with their uncertainties.
+* For the beta+ spectra, prefer "icrp107": many ENSDF beta+ spectra do not integrate to the beta+
+  intensities.
+
+The tools (``opengate_dose_rate``, the SPECT configuration) have a parameter ``database``, by default
+``["ensdf", "icrp107"]``, recorded with their other parameters.
 
 The gamma yields differ between the databases. For Lu177, ICRP 107 gives 6.4 % at 112.9 keV and 11.0 % at 208.4 keV,
 while the recent evaluations (DDEP, ENSDF) give about 6.22 % and 10.4 %. For Tc99m, In111 and I131, the

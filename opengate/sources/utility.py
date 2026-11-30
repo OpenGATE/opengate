@@ -27,13 +27,14 @@ all_beta_plus_radionuclides = [
 # "radar" is not in this package: beta- spectra of RADAR
 # (opengate/data/rad_beta_spectrum.json) and beta+ spectra of LNHB
 # (opengate/sources/beta_plus_spectra).
-# Default: ENSDF, the data of the radioactive decay of Geant4, so that a
-# source with a spectrum emits the same as an ion source. ICRP 107 when ENSDF
-# has no absolute intensities (about 180 nuclides). For the beta+ spectra,
-# ICRP 107 first: many ENSDF beta+ spectra do not integrate to the beta+
-# intensities.
+# get_spectrum and set_source_energy_spectrum have no default database: the
+# choice changes the yields by several % (Lu177: ICRP 107 is 3 to 6 % above
+# ENSDF and DDEP), so it must be written in the script.
+# DEFAULT_DATABASE is the default of the tools (opengate_dose_rate, SPECT
+# config), which record it in their parameters: ENSDF, the data of the
+# radioactive decay of Geant4 (a source with a spectrum emits the same as an
+# ion source), and ICRP 107 when ENSDF has no absolute intensities.
 DEFAULT_DATABASE = ["ensdf", "icrp107"]
-DEFAULT_BETA_PLUS_DATABASE = ["icrp107", "ensdf"]
 RADIONUCLIDE_DATABASES = ["icrp107", "ensdf", "ddep"]
 ALL_DATABASES = RADIONUCLIDE_DATABASES + ["radar"]
 DEFAULT_SPECTRUM_TYPE = "gamma"
@@ -62,12 +63,18 @@ emission_types = {
 icrp107_emissions = list(emission_types) + ["b-spectra"]
 
 
-def _check_database(database, beta_plus_spectrum=False):
+def _check_database(database):
     """database: a name or a list of names (tried in order). 'radar' alone only.
-    None: the default (DEFAULT_DATABASE, or DEFAULT_BETA_PLUS_DATABASE)."""
+    There is no default: None is an error."""
     if database is None:
-        database = (
-            DEFAULT_BETA_PLUS_DATABASE if beta_plus_spectrum else DEFAULT_DATABASE
+        fatal(
+            "No database given for the radionuclide spectrum: set database to "
+            f"one of {ALL_DATABASES} or a list of them. The yields differ by "
+            'several %. "ensdf" is the data of the radioactive decay of Geant4 '
+            '(as an ion source), "icrp107" the data of the ICRP dose '
+            'coefficients, "ddep" the metrology tables (LNHB). For example '
+            'database="ensdf", or ["ensdf", "icrp107"] (ICRP 107 when ENSDF has '
+            "no absolute intensities)."
         )
     dbs = [database] if isinstance(database, str) else list(database)
     dbs = [db.lower() for db in dbs]
@@ -99,10 +106,9 @@ def get_spectrum(
         Continuous spectrum: "b-spectra", returned as a histogram (see Returns).
         To set a source, use :py:func:`set_source_energy_spectrum` instead.
 
-    database : str or list of str, optional
-        The database to retrieve the spectrum from. Default (None):
-        ["ensdf", "icrp107"], the data of Geant4 (ENSDF), and ICRP 107 when ENSDF
-        has no absolute intensities; for the beta+ spectra ["icrp107", "ensdf"].
+    database : str or list of str
+        The database to retrieve the spectrum from. Required: there is no
+        default (the yields differ by several % between the databases).
         - "icrp107": ICRP 107 (2008), all types, 1252 radionuclides.
         - "ensdf": ENSDF (IAEA), all types, about 1700 radionuclides.
         - "ddep": DDEP (LNHB), photon and alpha lines, about 230 radionuclides.
@@ -127,9 +133,9 @@ def get_spectrum(
     """
     if spectrum_type == "b-spectra":
         try:
-            if database is not None and _check_database(database) == "radar":
+            if _check_database(database) == "radar":
                 return __get_radar_spectrum(rad_name, spectrum_type)
-            return __get_beta_histogram(rad_name, None, database)
+            return __get_beta_histogram(rad_name, None, _check_database(database))
         except (rd.NotInDatabase, ValueError) as e:
             fatal(f"get_spectrum: {e}")
     database = _check_database(database)
@@ -179,14 +185,12 @@ def __select_lines(t, spectrum_type):
 def __get_beta_histogram(rad_name, kind, database):
     """Continuous beta spectrum as a histogram. kind: "beta-", "beta+" or None
     (the first of beta-, beta+). ICRP 107 gives one spectrum for the nuclides
-    with both beta- and beta+ (Cu64): it is used when kind is not found.
-    database None: the default, DEFAULT_BETA_PLUS_DATABASE for beta+."""
+    with both beta- and beta+ (Cu64): it is used when kind is not found."""
     kinds = [kind] if kind else ["beta-", "beta+"]
     errors = []
     for k in kinds + ["beta"]:
-        db = _check_database(database, beta_plus_spectrum=(k == "beta+"))
         try:
-            h = rd.spectrum_histogram(rad_name, k, db)
+            h = rd.spectrum_histogram(rad_name, k, database)
             break
         except rd.NotInDatabase as e:
             errors.append(str(e))
@@ -235,9 +239,9 @@ def set_source_energy_spectrum(source, rad: str, database=None) -> None:
         The source to set the energy spectrum for
     rad : str
         The name of the radionuclide to use
-    database : str or list of str, optional
-        The database to use (see :py:func:`get_spectrum`). The default (None) is
-        ["ensdf", "icrp107"], and ["icrp107", "ensdf"] for the beta+ spectra.
+    database : str or list of str
+        The database to use (see :py:func:`get_spectrum`). Required: there is no
+        default.
 
     Notes
     -----
@@ -251,7 +255,8 @@ def set_source_energy_spectrum(source, rad: str, database=None) -> None:
 
     """
     if source.particle in ("beta-", "e-", "beta+", "e+"):
-        if database is not None and _check_database(database) == "radar":
+        database = _check_database(database)
+        if database == "radar":
             if source.particle in ("beta+", "e+"):
                 fatal(
                     'database "radar": for beta+, use source.energy.type = "F18" '

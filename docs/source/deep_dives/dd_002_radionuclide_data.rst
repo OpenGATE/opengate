@@ -20,7 +20,7 @@ Three evaluated sources give them:
   dosimetry of the ICRP.
 * **ENSDF**: the evaluated nuclear structure data file of the international
   network (NNDC, IAEA), revised mass chain by mass chain. Geant4 uses it for
-  its radioactive decay. It is the default of ``get_spectrum``.
+  its radioactive decay.
 * **DDEP**: the Decay Data Evaluation Project (LNHB and partners), fewer
   nuclides, evaluated for metrology.
 
@@ -41,11 +41,14 @@ nuclides, explains where they come from, and tells which source to use.
 Summary and recommendation
 --------------------------
 
-* The default of ``get_spectrum`` and ``set_source_energy_spectrum`` is
-  ENSDF, the data of the radioactive decay of Geant4: a source with a
-  spectrum emits the same lines as an ion source. When ENSDF has no
-  absolute intensities (about 180 nuclides), ICRP 107 is used. For the
-  beta+ spectra, ICRP 107 comes first (see `Beta spectra`_).
+* ``get_spectrum`` and ``set_source_energy_spectrum`` have no default
+  database: the choice must be written in the script. Use ENSDF, the data
+  of the radioactive decay of Geant4, so that a source with a spectrum emits
+  the same lines as an ion source: ``database=["ensdf", "icrp107"]`` takes
+  ICRP 107 when ENSDF has no absolute intensities (about 180 nuclides). For
+  the beta+ spectra, prefer ICRP 107 (see `Beta spectra`_). The tools
+  (``opengate_dose_rate``, the SPECT configuration) use
+  ``["ensdf", "icrp107"]`` by default and record it.
 * DDEP and ENSDF agree within 0.7 % (median) on the gamma lines above 1 %
   per decay; DDEP gives the uncertainties and, for some nuclides, a more
   recent evaluation (Ra223, Re188: see `Nuclear medicine`_). Use
@@ -64,7 +67,7 @@ How to
 
    from opengate.sources.utility import get_spectrum
 
-   # gamma lines of Lu177: DDEP instead of ENSDF (default)
+   # gamma lines of Lu177 from DDEP (the database is required)
    spectrum = get_spectrum("Lu177", "gamma", database="ddep")
 
    source = sim.add_source("GenericSource", "lu177")

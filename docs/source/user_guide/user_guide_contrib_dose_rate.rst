@@ -32,6 +32,9 @@ CLI options
                                       JSON). In vrt mode, this applies to gamma.
       -r, --radionuclide TEXT         Radionuclide name (e.g. Lu177, Y90, Ac225)
                                       or ion 'Z A' (e.g. '89 225') (overrides JSON).
+      --database TEXT                 Decay data: ensdf, icrp107 or ddep, or a
+                                      comma-separated list tried in order
+                                      (default: from JSON or 'ensdf,icrp107').
       --e-factor FLOAT                In vrt mode, factor by which electron
                                       activity is reduced (default: from JSON or
                                       10.0).
@@ -69,6 +72,7 @@ The JSON file contains the input parameters for the simulation:
 
       "activity_image": "./dose_rate_data/385_NM_5mm.mhd",
       "radionuclide": "Lu177",
+      "database": ["ensdf", "icrp107"],
       "activity_bq": 1e6,
 
       "mode": "vrt",
@@ -85,6 +89,7 @@ Parameter descriptions:
 - **density_tolerance_gcm3**: Tolerance for grouping voxels with similar densities into discrete material definitions (default: 0.05 g/cm³).
 - **activity_image**: 3D spatial activity distribution (from SPECT or PET). Used as a **relative spatial probability distribution** (internally normalized so that the sum of all voxel values is 1).
 - **radionuclide**: Radionuclide identifier (see below).
+- **database**: The decay data of the VRT modes (``e-``, ``gamma``, ``gamma_tle``): ``"ensdf"``, ``"icrp107"`` or ``"ddep"``, or a list tried in order (default: ``["ensdf", "icrp107"]``: ENSDF, the data of the radioactive decay of Geant4 used by the ``analog`` mode, and ICRP 107 when ENSDF has no absolute intensities). The parameters, with the database, are written to ``dose_rate_param.json`` in the output folder. See the deep dive :ref:`deep-dive-radionuclide-data`.
 - **activity_bq**: Total simulated activity across the whole volume in Becquerels (Bq).
 - **mode**: Simulation mode:
   - ``"vrt"``: Runs decoupled electron and gamma-TLE simulations and merges them automatically (default for beta/gamma emitters).
@@ -137,9 +142,9 @@ To significantly accelerate dose rate computations for beta/gamma emitters, an a
 
 1. **Emission Decoupling**:
 
-   - **Electron simulation** (``mode = "e-"``): Simulates the electrons of the decay: the beta spectrum, and in a second source (``vox_ce_auger``) the conversion and Auger electrons, as discrete lines. Both use the default database (ENSDF, then ICRP 107), and each source emits its own number of electrons per decay (for Lu177 with ENSDF: 1.0 beta, 0.15 conversion and 0.09 Auger electrons per decay, i.e. 133.6 + 13.8 keV). The lines below 1 keV are skipped: ICRP 107 lists outer shell Auger electrons and X-rays of a few tens of eV, more than one per decay for Lu177 but 0.08 % of its energy, and each one would cost an event. A 1 m production cut for electrons in the CT volume deposits their energy along their track, without secondary electrons. Because electron dose is deposited locally with high efficiency, far fewer histories are needed (:math:`A_e = A / \text{e\_factor}`, default reduction factor 10).
+   - **Electron simulation** (``mode = "e-"``): Simulates the electrons of the decay: the beta spectrum, and in a second source (``vox_ce_auger``) the conversion and Auger electrons, as discrete lines. Both use the decay data of the ``database`` parameter, and each source emits its own number of electrons per decay (for Lu177 with ENSDF: 1.0 beta, 0.15 conversion and 0.09 Auger electrons per decay, i.e. 133.6 + 13.8 keV). The lines below 1 keV are skipped: ICRP 107 lists outer shell Auger electrons and X-rays of a few tens of eV, more than one per decay for Lu177 but 0.08 % of its energy, and each one would cost an event. A 1 m production cut for electrons in the CT volume deposits their energy along their track, without secondary electrons. Because electron dose is deposited locally with high efficiency, far fewer histories are needed (:math:`A_e = A / \text{e\_factor}`, default reduction factor 10).
      The bremsstrahlung photons of the electrons are created (2 mm production cut for photons) and scored with a :class:`~.opengate.actors.doseactors.TLEDoseActor`: the electrons are scored as with the ``DoseActor``, the photons with the track-length estimator. They carry the dose outside the source for pure beta emitters such as Y-90, whose emission spectrum has no gamma line. Use ``bremsstrahlung = false`` to deposit their energy along the electron tracks instead (former behaviour).
-   - **Photon simulation** (``mode = "gamma_tle"``): Simulates the photons of the decay, sampled from the gamma and X-ray lines (default database, lines above 1 keV; for Lu177 with ENSDF: 0.17 gamma and 0.10 X-ray per decay, 30.1 + 4.1 keV), using a :class:`~.opengate.actors.doseactors.TLEDoseActor` (Track Length Estimator). TLE analytically scores dose along photon paths in every voxel traversed, achieving smooth dose distributions with low uncertainty without tracking rare secondary electrons.
+   - **Photon simulation** (``mode = "gamma_tle"``): Simulates the photons of the decay, sampled from the gamma and X-ray lines (``database`` parameter, lines above 1 keV; for Lu177 with ENSDF: 0.17 gamma and 0.10 X-ray per decay, 30.1 + 4.1 keV), using a :class:`~.opengate.actors.doseactors.TLEDoseActor` (Track Length Estimator). TLE analytically scores dose along photon paths in every voxel traversed, achieving smooth dose distributions with low uncertainty without tracking rare secondary electrons.
 
 2. **Automated Merging**:
    The ``merge_vrt_dose_rate`` function combines the dose maps:

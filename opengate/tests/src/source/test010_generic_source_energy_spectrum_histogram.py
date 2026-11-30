@@ -129,7 +129,7 @@ def add_source_energy_spectrum_histogram(sim, interpolation: str = None):
     source.position.type = "point"
     source.direction.type = "iso"
 
-    set_source_energy_spectrum(source, "Lu177")  # After defining the particle!!
+    set_source_energy_spectrum(source, "Lu177", "icrp107")  # after the particle
     source.energy.spectrum_histogram_interpolation = interpolation
 
     return source

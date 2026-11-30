@@ -47,7 +47,7 @@ def sim_phys(sim):
 
 
 def sim_source_test(sim, activity):
-    tc99m = get_spectrum("Tc99m", "gamma")
+    tc99m = get_spectrum("Tc99m", "gamma", "icrp107")
     e = tc99m.energies
     w = tc99m.weights
 

@@ -7,7 +7,7 @@ import opengate.contrib.spect.ge_discovery_nm670 as nm670
 import opengate.contrib.spect.siemens_intevo as intevo
 from opengate.image import read_image_info
 from opengate.utility import get_basename_and_extension, g4_best_unit
-from opengate.sources.utility import set_source_energy_spectrum
+from opengate.sources.utility import DEFAULT_DATABASE, set_source_energy_spectrum
 import os
 import json
 from pathlib import Path
@@ -676,6 +676,9 @@ class SourceConfig(ConfigBase):
         # user param
         self.image = None
         self.radionuclide = None
+        # decay data: a database or a list tried in order (see
+        # opengate.sources.utility.get_spectrum)
+        self.database = list(DEFAULT_DATABASE)
         self.total_activity = 1 * g4_units.Bq
         # self.gaga = GAGAConfig(spect_config) # FIXME todo
         self.source_name = None
@@ -684,6 +687,7 @@ class SourceConfig(ConfigBase):
     def __str__(self):
         s = f"Activity source image: {self.image}\n"
         s += f"Activity source radionuclide: {self.radionuclide}\n"
+        s += f"Activity source decay data: {self.database}\n"
         s += f"Activity source: {self.total_activity / gate.g4_units.Bq:.1f} Bq\n"
         s += f"Activity source name: {self.source_name}\n"
         s += f"Activity remove_low_energy_lines: {self.remove_low_energy_lines}"
@@ -728,7 +732,7 @@ class SourceConfig(ConfigBase):
                     self.spect_config.phantom_config.image, source.image
                 )
             )
-        set_source_energy_spectrum(source, self.radionuclide)
+        set_source_energy_spectrum(source, self.radionuclide, self.database)
         source.particle = "gamma"
         # Keep the configured activity as the simulation-level total. Sources
         # now scale activity internally per worker when running in MT mode.
