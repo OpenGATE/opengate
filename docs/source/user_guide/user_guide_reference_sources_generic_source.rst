@@ -525,24 +525,39 @@ To do so, one must provide two lists of the same size: one for energies, one for
 Each energy is associated to the corresponding weight.
 Probabilities are derived from weights simply by normalizing the weights list.
 
-1252 isotopes spectra are provided through the `get_spectrum` function:
+The emissions of radionuclides are provided through the `get_spectrum` function:
 
 .. code:: python
 
    spectrum = gate.sources.utility.get_spectrum("Lu177", spectrum_type, database="icrp107")
 
-where ``spectrum_type`` is one of "gamma", "beta-", "beta+", "alpha", "X", "neutron",
-"auger", "IE", "alpha recoil", "annihilation", "fission", "betaD", "b-spectra". From this list,
-only b-spectra is histogram based (see next section), the rest are discrete. ``database`` can be "icrp107"
-(default, all spectrum types), "ddep" (gamma lines of Tc99m, Lu177, In111 and I131 only) or "radar" (beta- spectra only).
+where ``spectrum_type`` is one of "gamma", "X", "annihilation", "beta-" (or "e-"), "beta+" (or "e+"),
+"IE" (or "ce", conversion electrons), "auger", "alpha", "alpha recoil", "fission", "neutron", "betaD",
+"b-spectra". From this list, only "b-spectra" is histogram based (see next section), the rest are
+discrete lines (for "beta-" and "beta+": the mean energy of each beta branch). ``spectrum.energies``
+and ``spectrum.weights`` are the lines (weights per decay), ``spectrum.half_life`` the half-life and
+``spectrum.database`` the database used.
+
+The data come from the package `radionuclide-data <https://github.com/OpenGATE/radionuclide-data>`__.
+``database`` can be:
+
+* "icrp107" (default): ICRP 107 (2008), 1252 radionuclides, all spectrum types;
+* "ensdf": ENSDF (IAEA), about 1700 radionuclides, all spectrum types;
+* "ddep": DDEP (LNHB), about 230 radionuclides, photon and alpha lines;
+* "radar": beta- spectra from RADAR (see below);
+* a list, e.g. ``["ddep", "ensdf", "icrp107"]``: the first database that has the radionuclide and
+  the spectrum type.
+
+If the database does not have the radionuclide or the spectrum type, `get_spectrum` stops with an
+error (it never returns an empty spectrum).
 
 The gamma yields differ between the databases. For Lu177, ICRP 107 gives 6.4 % at 112.9 keV and 11.0 % at 208.4 keV,
 while the recent evaluations (DDEP, ENSDF) give about 6.22 % and 10.4 %. For Tc99m, In111 and I131, the
 differences are below 1 %. The deep dive :ref:`deep-dive-radionuclide-data` compares the three
 sources on all the nuclides.
 
-DDEP data comes from the `[LNHB tables] <https://www.lnhb.fr/nuclear-data/module-lara/>`__ (see
-``opengate/data/readme_rad_spectrum.md`` for the versions).
+DDEP data comes from the `[LNHB tables] <https://www.lnhb.fr/nuclear-data/module-lara/>`__, ENSDF
+data from the `[IAEA LiveChart] <https://www-nds.iaea.org/relnsd/vcharthtml/VChartHTML.html>`__.
 
 ICRP107 data comes from `[ICRP, 2008. Nuclear Decay Data for Dosimetric Calculations. ICRP Publication 107. Ann. ICRP 38] <https://www.icrp.org/publication.asp?id=ICRP%20Publication%20107>`__
 with the data from the `[Supplemental material] <https://journals.sagepub.com/doi/suppl/10.1177/ANIB_38_3>`__.
@@ -578,12 +593,21 @@ The produced particles will follow this pattern:
 One can configure a generic source to produce particles with energies according to a given histogram.
 Histograms are defined in the same way as `numpy`, using bin edges and histogram values.
 
-Several spectra are provided through the `get_spectrum` function. You can use icrp107 data, or radar data (beta-).
+Beta spectra are provided through the `get_spectrum` function with the type "b-spectra"
+(databases "icrp107" and "ensdf"), or "beta-" with the database "radar".
 Radar data comes from `[doseinfo-radar] <https://www.doseinfo-radar.com/RADARDecay.html>`_ (`[direct link to the excel file] <https://www.doseinfo-radar.com/BetaSpec.zip>`_).
+The weights are densities (dN/dE, per decay and per MeV): the source multiplies each weight by
+the width of its bin.
 
 .. code:: python
 
+   spectrum = gate.sources.utility.get_spectrum("Lu177", "b-spectra", database="icrp107")
    spectrum = gate.sources.utility.get_spectrum("Lu177", "beta-", database="radar")
+
+The function `set_source_energy_spectrum(source, "Lu177", database)` does it all: with a source
+particle "e-" or "e+", it sets the beta spectrum (histogram), otherwise the lines of this particle.
+ICRP 107 gives one spectrum for the radionuclides with both beta- and beta+ (Cu64): it is then used for
+both particles, with a warning.
 
 The source can be configured like this:
 

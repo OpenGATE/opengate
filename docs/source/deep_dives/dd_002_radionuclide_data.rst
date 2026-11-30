@@ -71,9 +71,11 @@ How to
    source.energy.spectrum_energies = spectrum.energies
    source.energy.spectrum_weights = spectrum.weights
 
-The ``ddep`` database of opengate holds the gamma lines of Tc99m, Lu177,
-In111 and I131 (``opengate/data/ddep_gamma_spectrum.json``). See
-:ref:`source-generic-source` for the energy spectra.
+The databases ``icrp107``, ``ensdf`` and ``ddep`` come from the package
+radionuclide-data. ``database`` can also be a list, e.g.
+``["ddep", "ensdf", "icrp107"]``: the first database that has the
+radionuclide and the type is used. See :ref:`source-generic-source` for the
+energy spectra.
 
 Where the differences come from
 -------------------------------
