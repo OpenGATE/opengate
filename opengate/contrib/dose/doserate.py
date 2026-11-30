@@ -115,14 +115,19 @@ def get_lines(radionuclide, kinds, database, min_energy_keV=1.0):
     return energies, weights
 
 
-def add_ce_auger_source(sim, beta_source, radionuclide, activity, database):
+def add_ce_auger_source(
+    sim, beta_source, radionuclide, activity, database, min_energy_keV=1.0
+):
     """
     Add a voxel source of the conversion and Auger electrons of the radionuclide,
     with the same image and position as beta_source. Their lines (per decay) come
-    from the database: the source scales the activity by their sum.
+    from the database, without the lines below min_energy_keV: the source scales
+    the activity by their sum.
     Return the source, or None if the radionuclide has no such electrons.
     """
-    energies, weights = get_lines(radionuclide, ("ce", "auger"), database)
+    energies, weights = get_lines(
+        radionuclide, ("ce", "auger"), database, min_energy_keV
+    )
     if not energies:
         return None
     source = sim.add_source("VoxelSource", "vox_ce_auger")
@@ -154,6 +159,10 @@ def create_simulation(param):
     - database (optional, default ["ensdf", "icrp107"]): the decay data, a database
       or a list tried in order ("ensdf", "icrp107", "ddep"), see
       opengate.sources.utility.get_spectrum
+    - min_line_energy_keV (optional, default 1): in the "e-", "gamma" and
+      "gamma_tle" modes, the conversion and Auger electron lines and the gamma and
+      X-ray lines below this energy are skipped (see get_lines). A larger value
+      loses their energy.
     - mode: "" (analog, the ion and its decay), "e-" (the beta spectrum, and the
       conversion and Auger electrons in a second source), "gamma" or "gamma_tle"
       (the gamma and X-ray lines)
@@ -182,6 +191,8 @@ def create_simulation(param):
     # in dose_rate_param.json with the other parameters
     if not param.get("database"):
         param.database = DEFAULT_DATABASE
+    if param.get("min_line_energy_keV") is None:
+        param.min_line_energy_keV = 1.0
     if param.get("verbose"):
         print(f"Decay data of {param.radionuclide}: {param.database}")
     param.output_folder.mkdir(parents=True, exist_ok=True)
@@ -267,7 +278,12 @@ def create_simulation(param):
         set_source_energy_spectrum(source, param.radionuclide, param.database)
         # and the conversion and Auger electrons: a second source
         add_ce_auger_source(
-            sim, source, param.radionuclide, param.activity_bq * Bq, param.database
+            sim,
+            source,
+            param.radionuclide,
+            param.activity_bq * Bq,
+            param.database,
+            param.min_line_energy_keV,
         )
         if bremsstrahlung:
             # no secondary electrons, but the bremsstrahlung photons are created
@@ -283,7 +299,10 @@ def create_simulation(param):
         # photon source: the gamma and X-ray lines
         source.particle = "gamma"
         energies, weights = get_lines(
-            param.radionuclide, ("gamma", "X"), param.database
+            param.radionuclide,
+            ("gamma", "X"),
+            param.database,
+            param.min_line_energy_keV,
         )
         if not energies:
             raise ValueError(f"{param.radionuclide}: no gamma or X-ray lines")
