@@ -71,9 +71,11 @@ How to
    source.energy.spectrum_energies = spectrum.energies
    source.energy.spectrum_weights = spectrum.weights
 
-The ``ddep`` database of opengate holds the gamma lines of Tc99m, Lu177,
-In111 and I131 (``opengate/data/ddep_gamma_spectrum.json``). See
-:ref:`source-generic-source` for the energy spectra.
+The databases ``icrp107``, ``ensdf`` and ``ddep`` come from the package
+radionuclide-data. ``database`` can also be a list, e.g.
+``["ddep", "ensdf", "icrp107"]``: the first database that has the
+radionuclide and the type is used. See :ref:`source-generic-source` for the
+energy spectra.
 
 Where the differences come from
 -------------------------------
@@ -305,6 +307,16 @@ Beta spectra
 
    Lu177 beta- spectrum. The two sources agree; ENSDF has a finer grid.
 
+* The ICRP 107 spectrum is given at points, on a grid that gets coarse at
+  high energy (bins up to 500 keV). The source of opengate takes a histogram
+  (a density per bin) and scales its activity by its integral. Earlier
+  versions of ``set_source_energy_spectrum`` gave the density at the lower
+  edge of each bin: for Lu177, Y90, F18, I131 and Sm153, the mean energy was
+  5 % too high (Lu177: 140.3 keV instead of 133.3 keV) and so was the number
+  of betas per decay (Lu177: 1.049 instead of 1.002). It now gives the mean density
+  of each bin (trapezoid rule): the mean energies are within 0.6 % of those
+  of ICRP 107.
+
 Half-lives
 ~~~~~~~~~~
 
@@ -358,3 +370,53 @@ repository:
 
 The raw downloads used here are in the repository; the comparison and the
 figures take about 20 s.
+
+Open questions
+--------------
+
+These points came up during the comparison and are not solved yet.
+
+* **ENSDF beta+ spectra.** The binned beta+ spectra given by the IAEA API
+  often do not integrate to the sum of the beta+ intensities of the same
+  dataset: one third only are within 1 %, and 168 of 444 differ by more
+  than 5 %. The extreme case is Sn106 (integral 0.19 for a beta+ intensity
+  of 0.995). The beta- spectra do not have the problem (97 % within 1 %),
+  and the PET nuclides are close (F18, Ga68, Rb82, Sc44 below 0.1 %; Zr89
+  -1.2 %; I124 -2.7 %). The cause is not known: it may come from the way
+  the spectra are computed for the electron capture / beta+ branches, or
+  from the branches that are included. Until it is understood, prefer
+  ICRP 107 for the beta+ spectra, or scale the ENSDF spectrum to the beta+
+  intensity. To check with the IAEA.
+* **DDEP alpha branchings in the text tables.** The Laraweb text export
+  truncates some alpha branchings and Q values: "1" for 100 %, "3" for
+  35.93 %. 38 files are affected. The converted files use 1 minus the other
+  decay modes, which is right when the other modes are complete. To report
+  to the LNHB.
+* **DDEP decay modes of Tc99m.** DDEP gives an isomeric transition of 1.0
+  and a beta- branch of 4e-5: the sum is above 1. The isomeric transition
+  is probably rounded (0.99996). The lines are not affected (they are
+  given per decay), but a code that uses the branchings would be. To check
+  in the DDEP evaluation.
+* **Geant4 and ENSDF for In111.** The gamma yields of Geant4 11.4
+  (PhotonEvaporation 6.1.2), computed from its data files, match ENSDF for
+  Lu177 (6.226 vs 6.23 % at 113 keV) but are 0.35 % below ENSDF for In111
+  at 171 keV (90.33 vs 90.65 %; 245 keV: 94.00 vs 94.09 %). It may be a
+  different ENSDF version, or the way Geant4 builds the yields from the
+  level cascade (relative intensities and conversion coefficients). To
+  check with a simulation of an In111 ion source, counting the emitted
+  photons.
+* **Auger electrons and X-rays.** ENSDF gives mostly the K-shell Auger
+  electrons and X-rays; ICRP 107 also gives the L and M shells. For Lu177:
+  0.09 Auger electrons and 0.10 X-rays per decay in ENSDF, 1.1 and 1.37 in
+  ICRP 107. The energy per decay is close (Auger 0.96 vs 1.13 keV, X-rays
+  4.1 vs 3.5 keV), so the dose changes little, but the counts differ by a
+  factor of 10. Most of the ICRP 107 count is outer shell lines below
+  1 keV: for Lu177, 1.28 X-rays per decay at 19 eV and 0.82 Auger
+  electrons, 0.14 keV per decay in all. ``opengate_dose_rate`` skips the
+  lines below 1 keV: each one would cost a Geant4 event for almost no
+  energy. For low-energy emissions (Auger therapy, low-energy X-ray
+  imaging), ICRP 107 is more complete.
+* **Redistribution of the DDEP tables.** radionuclide-data keeps the DDEP
+  text tables (raw files) and their conversion. ENSDF is public, and the
+  ICRP 107 license allows a non-profit redistribution with its license
+  file. The terms of the LNHB for the DDEP tables are to be confirmed.

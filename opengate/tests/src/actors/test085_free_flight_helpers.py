@@ -6,7 +6,7 @@ import opengate.contrib.spect.ge_discovery_nm670 as nm670
 from opengate.contrib.spect.spect_freeflight_helpers import *
 import opengate.contrib.phantoms.nemaiec as nemaiec
 from opengate.image import get_translation_to_isocenter
-from opengate.sources.utility import set_source_energy_spectrum
+from opengate.sources.utility import get_spectrum
 from opengate.actors.filters import GateFilterBuilder
 from pathlib import Path
 import numpy as np
@@ -125,8 +125,13 @@ def create_simulation_test085(
     source = sim.add_source("VoxelSource", "src")
     source.image = iec_source_filename
     source.position.translation = [0, 35 * mm, 0]
-    set_source_energy_spectrum(source, "tc99m", "ddep")
     source.particle = "gamma"
+    # the 140.5 keV line of Tc99m only (the test checks one energy peak)
+    spectrum = get_spectrum("tc99m", "gamma", "ddep")
+    main = spectrum.weights > 0.01
+    source.energy.type = "spectrum_discrete"
+    source.energy.spectrum_energies = spectrum.energies[main]
+    source.energy.spectrum_weights = spectrum.weights[main]
     _, volumes = nemaiec.get_default_sphere_centers_and_volumes()
     source.activity = activity * np.array(volumes).sum()
     print(f"Total activity is {source.activity / Bq}")

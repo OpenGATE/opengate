@@ -7,7 +7,9 @@ from opengate.geometry.materials import HounsfieldUnit_to_material
 from opengate.image import get_translation_between_images_center, read_image_info
 from opengate.logger import INFO
 from opengate.managers import Simulation
-from opengate.sources.utility import set_source_energy_spectrum
+from opengate.sources.utility import DEFAULT_DATABASE, set_source_energy_spectrum
+import numpy as np
+import radionuclide_data as rd
 from opengate.utility import g4_best_unit, g4_units, get_data_folder
 
 
@@ -85,6 +87,55 @@ def get_ion_z_a_e(rad):
     raise ValueError(f"Cannot parse radionuclide name or ion definition '{rad}'")
 
 
+def get_lines(radionuclide, kinds, min_energy_keV=1.0):
+    """
+    The lines of several emission types of the radionuclide (default database),
+    sorted by energy: energies (Geant4 units) and weights (per decay), as lists.
+    A type the radionuclide does not emit is skipped.
+    The lines below min_energy_keV are skipped. ICRP 107 lists outer shell
+    X-rays and Auger electrons of a few tens of eV, more than one per decay
+    but a negligible part of the energy (0.08 % for Lu177); each one would
+    cost a Geant4 event, and Geant4 stops electrons below 1 keV at once.
+    """
+    energies, weights = [], []
+    for kind in kinds:
+        try:
+            t = rd.lines(radionuclide, kind, DEFAULT_DATABASE)
+        except rd.NotInDatabase:
+            continue
+        for e, w in zip(t["energy_keV"], t["intensity"]):
+            if e >= min_energy_keV:
+                energies.append(e)
+                weights.append(w)
+    order = np.argsort(energies)
+    energies = list(np.array(energies, dtype=float)[order] * g4_units.keV)
+    weights = list(np.array(weights, dtype=float)[order])
+    return energies, weights
+
+
+def add_ce_auger_source(sim, beta_source, radionuclide, activity):
+    """
+    Add a voxel source of the conversion and Auger electrons of the radionuclide,
+    with the same image and position as beta_source. Their lines (per decay) come
+    from the default database: the source scales the activity by their sum.
+    Return the source, or None if the radionuclide has no such electrons.
+    """
+    energies, weights = get_lines(radionuclide, ("ce", "auger"))
+    if not energies:
+        return None
+    source = sim.add_source("VoxelSource", "vox_ce_auger")
+    source.attached_to = beta_source.attached_to
+    source.particle = "e-"
+    source.activity = activity
+    source.image = beta_source.image
+    source.direction.type = "iso"
+    source.position.translation = beta_source.position.translation
+    source.energy.type = "spectrum_discrete"
+    source.energy.spectrum_energies = energies
+    source.energy.spectrum_weights = weights
+    return source
+
+
 def create_simulation(param):
     """
     param is dict with:
@@ -98,6 +149,9 @@ def create_simulation(param):
     - verbose:
     - radionuclide
     - activity_bq
+    - mode: "" (analog, the ion and its decay), "e-" (the beta spectrum, and the
+      conversion and Auger electrons in a second source), "gamma" or "gamma_tle"
+      (the gamma and X-ray lines)
     - bremsstrahlung (optional, default True): in "e-" mode, create the bremsstrahlung
       photons and score them with the track-length estimator (TLE). Otherwise, the
       bremsstrahlung energy is deposited along the electron tracks.
@@ -192,9 +246,12 @@ def create_simulation(param):
     if bremsstrahlung is None:
         bremsstrahlung = True
     if param.mode == "e-":
-        # electron source
+        # electron source: the beta spectrum (the source scales the activity by
+        # the integral of the spectrum, the betas per decay)
         source.particle = "e-"
         set_source_energy_spectrum(source, param.radionuclide)
+        # and the conversion and Auger electrons: a second source
+        add_ce_auger_source(sim, source, param.radionuclide, param.activity_bq * Bq)
         if bremsstrahlung:
             # no secondary electrons, but the bremsstrahlung photons are created
             # (scored with TLE, see below). Note: in a region, the "all" cut
@@ -206,9 +263,14 @@ def create_simulation(param):
         else:
             sim.physics_manager.set_production_cut("ct", "all", 1 * m)
     elif "gamma" in param.mode:
-        # gamma source
+        # photon source: the gamma and X-ray lines
         source.particle = "gamma"
-        set_source_energy_spectrum(source, param.radionuclide)
+        energies, weights = get_lines(param.radionuclide, ("gamma", "X"))
+        if not energies:
+            raise ValueError(f"{param.radionuclide}: no gamma or X-ray lines")
+        source.energy.type = "spectrum_discrete"
+        source.energy.spectrum_energies = energies
+        source.energy.spectrum_weights = weights
         sim.physics_manager.set_production_cut("ct", "all", 1 * m)
 
     # navigation in the CT voxels
