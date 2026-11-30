@@ -16,6 +16,7 @@ if __name__ == "__main__":
     sim.g4_verbose = False
     sim.visu = False
     sim.number_of_threads = 2
+    sim.random_seed = 123456
     sim.output_dir = paths.output
 
     # units
