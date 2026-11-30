@@ -16,7 +16,7 @@ from .base import SourceBase
 from .utility import (
     all_beta_plus_radionuclides,
     compute_cdf_and_total_yield,
-    get_spectrum,
+    get_lnhb_beta_plus_spectrum,
     _setter_hook_generic_source_particle,
 )
 
@@ -473,7 +473,7 @@ class GenericSource(SourceBase):
         # FIXME put this elsewhere
         if self.particle == "e+":
             if self.energy.type in all_beta_plus_radionuclides:
-                data = get_spectrum(self.user_info.energy.type, "e+", "radar")
+                data = get_lnhb_beta_plus_spectrum(self.user_info.energy.type)
                 ene = data[:, 0] / 1000  # convert from KeV to MeV
                 proba = data[:, 1]
                 cdf, _ = compute_cdf_and_total_yield(proba, ene)

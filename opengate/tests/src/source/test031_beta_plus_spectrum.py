@@ -6,7 +6,11 @@ import numpy as np
 import uproot
 import opengate as gate
 from opengate.tests import utility
-from opengate.sources.utility import compute_bins_density, get_rad_yield, get_spectrum
+from opengate.sources.utility import (
+    compute_bins_density,
+    get_rad_yield,
+    get_lnhb_beta_plus_spectrum,
+)
 from opengate.actors.filters import GateFilterBuilder
 
 if __name__ == "__main__":
@@ -40,7 +44,7 @@ if __name__ == "__main__":
         i += 1
 
     for rad in l:
-        data = get_spectrum(rad, "e+", "radar")
+        data = get_lnhb_beta_plus_spectrum(rad)
         x = data[:, 0]  # energy E(keV)
         y = data[:, 1]  # proba  dNtot/dE b+
         # normalize taking into account the bins density
