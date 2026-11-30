@@ -541,8 +541,10 @@ and ``spectrum.weights`` are the lines (weights per decay), ``spectrum.half_life
 The data come from the package `radionuclide-data <https://github.com/OpenGATE/radionuclide-data>`__.
 ``database`` can be:
 
-* "icrp107" (default): ICRP 107 (2008), 1252 radionuclides, all spectrum types;
-* "ensdf": ENSDF (IAEA), about 1700 radionuclides, all spectrum types;
+* "ensdf": ENSDF (IAEA), about 1700 radionuclides, all spectrum types, the data of the radioactive
+  decay of Geant4;
+* "icrp107": ICRP 107 (2008), 1252 radionuclides, all spectrum types, the data of the ICRP dose
+  coefficients;
 * "ddep": DDEP (LNHB), about 230 radionuclides, photon and alpha lines;
 * "radar": beta- spectra from RADAR (see below);
 * a list, e.g. ``["ddep", "ensdf", "icrp107"]``: the first database that has the radionuclide and
@@ -550,6 +552,11 @@ The data come from the package `radionuclide-data <https://github.com/OpenGATE/r
 
 If the database does not have the radionuclide or the spectrum type, `get_spectrum` stops with an
 error (it never returns an empty spectrum).
+
+The default is ``["ensdf", "icrp107"]``: ENSDF, so that a source with a spectrum emits the same as
+an ion source, and ICRP 107 when ENSDF has no absolute intensities. For the beta+ spectra the
+default is ``["icrp107", "ensdf"]`` (many ENSDF beta+ spectra do not integrate to the beta+
+intensities, see the deep dive :ref:`deep-dive-radionuclide-data`).
 
 The gamma yields differ between the databases. For Lu177, ICRP 107 gives 6.4 % at 112.9 keV and 11.0 % at 208.4 keV,
 while the recent evaluations (DDEP, ENSDF) give about 6.22 % and 10.4 %. For Tc99m, In111 and I131, the
