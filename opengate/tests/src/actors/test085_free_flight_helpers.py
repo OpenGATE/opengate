@@ -125,7 +125,7 @@ def create_simulation_test085(
     source = sim.add_source("VoxelSource", "src")
     source.image = iec_source_filename
     source.position.translation = [0, 35 * mm, 0]
-    set_source_energy_spectrum(source, "tc99m", "radar")
+    set_source_energy_spectrum(source, "tc99m", "ddep")
     source.particle = "gamma"
     _, volumes = nemaiec.get_default_sphere_centers_and_volumes()
     source.activity = activity * np.array(volumes).sum()

@@ -533,7 +533,16 @@ Probabilities are derived from weights simply by normalizing the weights list.
 
 where ``spectrum_type`` is one of "gamma", "beta-", "beta+", "alpha", "X", "neutron",
 "auger", "IE", "alpha recoil", "annihilation", "fission", "betaD", "b-spectra". From this list,
-only b-spectra is histogram based (see next section), the rest are discrete. ``database`` can be "icrp107" or "radar".
+only b-spectra is histogram based (see next section), the rest are discrete. ``database`` can be "icrp107"
+(default, all spectrum types), "ddep" (gamma lines of Tc99m, Lu177, In111 and I131 only) or "radar" (beta- spectra only).
+
+The gamma yields differ between the databases. For Lu177, ICRP 107 gives 6.4 % at 112.9 keV and 11.0 % at 208.4 keV,
+while the recent evaluations (DDEP, ENSDF) give about 6.22 % and 10.4 %. For Tc99m, In111 and I131, the
+differences are below 1 %. The deep dive :ref:`deep-dive-radionuclide-data` compares the three
+sources on all the nuclides.
+
+DDEP data comes from the `[LNHB tables] <https://www.lnhb.fr/nuclear-data/module-lara/>`__ (see
+``opengate/data/readme_rad_spectrum.md`` for the versions).
 
 ICRP107 data comes from `[ICRP, 2008. Nuclear Decay Data for Dosimetric Calculations. ICRP Publication 107. Ann. ICRP 38] <https://www.icrp.org/publication.asp?id=ICRP%20Publication%20107>`__
 with the data from the `[Supplemental material] <https://journals.sagepub.com/doi/suppl/10.1177/ANIB_38_3>`__.
@@ -569,7 +578,7 @@ The produced particles will follow this pattern:
 One can configure a generic source to produce particles with energies according to a given histogram.
 Histograms are defined in the same way as `numpy`, using bin edges and histogram values.
 
-Several spectra are provided through the `get_spectrum` function. You can use icrp107 data, or radar data.
+Several spectra are provided through the `get_spectrum` function. You can use icrp107 data, or radar data (beta-).
 Radar data comes from `[doseinfo-radar] <https://www.doseinfo-radar.com/RADARDecay.html>`_ (`[direct link to the excel file] <https://www.doseinfo-radar.com/BetaSpec.zip>`_).
 
 .. code:: python

@@ -6,7 +6,7 @@ import re
 import icrp107_database
 
 from ..utility import g4_units
-from ..exception import fatal
+from ..exception import fatal, warning
 
 gate_source_path = pathlib.Path(__file__).parent.resolve()
 
@@ -39,6 +39,7 @@ icrp107_emissions = [
 ]
 
 DEFAULT_DATABASE = "icrp107"
+ALL_DATABASES = ["icrp107", "ddep", "radar"]
 DEFAULT_SPECTRUM_TYPE = "gamma"
 
 
@@ -62,7 +63,11 @@ def get_spectrum(
 
     database : str, optional
         The database to retrieve the spectrum from. Default is "icrp107".
-        If not "icrp107", we use radar data for gammas and beta-, and LNHB data for beta+.
+        - "icrp107": all spectrum types (ICRP 107, 2008).
+        - "ddep": gamma lines from the DDEP tables (LNHB), for a few radionuclides
+          (opengate/data/ddep_gamma_spectrum.json); beta+ spectra from LNHB.
+        - "radar": beta- spectra from RADAR (opengate/data/rad_beta_spectrum.json);
+          beta+ spectra from LNHB. For gammas, "radar" is an old name of "ddep".
 
     Returns
     -------
@@ -74,17 +79,24 @@ def get_spectrum(
     fatal
         If the specified database does not contain the requested spectrum type.
     """
+    database = database.lower()
+    if database not in ALL_DATABASES:
+        fatal(f"Unknown database '{database}', must be one of {ALL_DATABASES}")
     if database == "icrp107":
         return __get_icrp107_spectrum(rad_name, spectrum_type)
-    else:
-        if spectrum_type == "beta+" or spectrum_type == "e+":
-            return __read_beta_plus_spectra(rad_name)
-        elif spectrum_type == "beta-" or spectrum_type == "e-":
-            return __get_rad_beta_spectrum(rad_name)
-        elif spectrum_type == "gamma":
-            return __get_rad_gamma_spectrum(rad_name)
-        else:  # FIXME use icrp107 for missing spectrum types
-            fatal(f"databse {database} doesn't contain spectrum type {spectrum_type}")
+    if spectrum_type == "beta+" or spectrum_type == "e+":
+        return __read_beta_plus_spectra(rad_name)
+    if database == "radar" and (spectrum_type == "beta-" or spectrum_type == "e-"):
+        return __get_rad_beta_spectrum(rad_name)
+    if spectrum_type == "gamma":
+        if database == "radar":
+            warning(
+                'The gamma lines of database "radar" are DDEP values: '
+                'use database="ddep" instead.'
+            )
+        return __get_ddep_gamma_spectrum(rad_name)
+    # FIXME use icrp107 for missing spectrum types
+    fatal(f"database {database} doesn't contain spectrum type {spectrum_type}")
 
 
 def set_source_energy_spectrum(source, rad: str, database=DEFAULT_DATABASE) -> None:
@@ -277,8 +289,8 @@ def __get_icrp107_spectrum(rad_name: str, spectrum_type=DEFAULT_SPECTRUM_TYPE) -
     return Box(gate_data)
 
 
-def __get_rad_gamma_spectrum(rad):
-    path = gate_source_path.parent / "data" / "rad_gamma_spectrum.json"
+def __get_ddep_gamma_spectrum(rad):
+    path = gate_source_path.parent / "data" / "ddep_gamma_spectrum.json"
     with open(path, "r") as f:
         data = json.load(f)
 
@@ -288,7 +300,7 @@ def __get_rad_gamma_spectrum(rad):
 
     if rad not in data:
         # FIXME use icrp107 for missing isotopes
-        fatal(f"get_rad_gamma_spectrum: {path} does not contain data for ion {rad}")
+        fatal(f"get_ddep_gamma_spectrum: {path} does not contain data for ion {rad}")
 
     # select data for specific ion
     data = Box(data[rad])

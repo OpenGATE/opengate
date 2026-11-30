@@ -29,7 +29,7 @@ def main():
     stats = sim.get_actor("stats")
     print(stats)
 
-    rad_spectrum = get_spectrum("tc99m", "gamma", "radar")
+    rad_spectrum = get_spectrum("tc99m", "gamma", "ddep")
     print(rad_spectrum)
 
     # split tree

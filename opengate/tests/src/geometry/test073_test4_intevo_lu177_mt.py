@@ -36,7 +36,7 @@ if __name__ == "__main__":
 
     # source
     Bq = gate.g4_units.Bq
-    set_source_energy_spectrum(source, "Lu177", "radar")
+    set_source_energy_spectrum(source, "Lu177", "ddep")
     source.activity = 2e8 * Bq
 
     # start simulation
