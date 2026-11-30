@@ -87,11 +87,15 @@ def get_ion_z_a_e(rad):
     raise ValueError(f"Cannot parse radionuclide name or ion definition '{rad}'")
 
 
-def get_lines(radionuclide, kinds):
+def get_lines(radionuclide, kinds, min_energy_keV=1.0):
     """
     The lines of several emission types of the radionuclide (default database),
     sorted by energy: energies (Geant4 units) and weights (per decay), as lists.
     A type the radionuclide does not emit is skipped.
+    The lines below min_energy_keV are skipped. ICRP 107 lists outer shell
+    X-rays and Auger electrons of a few tens of eV, more than one per decay
+    but a negligible part of the energy (0.08 % for Lu177); each one would
+    cost a Geant4 event, and Geant4 stops electrons below 1 keV at once.
     """
     energies, weights = [], []
     for kind in kinds:
@@ -99,8 +103,10 @@ def get_lines(radionuclide, kinds):
             t = rd.lines(radionuclide, kind, DEFAULT_DATABASE)
         except rd.NotInDatabase:
             continue
-        energies.extend(t["energy_keV"])
-        weights.extend(t["intensity"])
+        for e, w in zip(t["energy_keV"], t["intensity"]):
+            if e >= min_energy_keV:
+                energies.append(e)
+                weights.append(w)
     order = np.argsort(energies)
     energies = list(np.array(energies, dtype=float)[order] * g4_units.keV)
     weights = list(np.array(weights, dtype=float)[order])

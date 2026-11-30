@@ -410,7 +410,11 @@ These points came up during the comparison and are not solved yet.
   0.09 Auger electrons and 0.10 X-rays per decay in ENSDF, 1.1 and 1.37 in
   ICRP 107. The energy per decay is close (Auger 0.96 vs 1.13 keV, X-rays
   4.1 vs 3.5 keV), so the dose changes little, but the counts differ by a
-  factor of 10. For low-energy emissions (Auger therapy, low-energy X-ray
+  factor of 10. Most of the ICRP 107 count is outer shell lines below
+  1 keV: for Lu177, 1.28 X-rays per decay at 19 eV and 0.82 Auger
+  electrons, 0.14 keV per decay in all. ``opengate_dose_rate`` skips the
+  lines below 1 keV: each one would cost a Geant4 event for almost no
+  energy. For low-energy emissions (Auger therapy, low-energy X-ray
   imaging), ICRP 107 is more complete.
 * **Redistribution of the DDEP tables.** radionuclide-data keeps the DDEP
   text tables (raw files) and their conversion. ENSDF is public, and the
