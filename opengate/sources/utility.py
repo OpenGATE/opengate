@@ -223,7 +223,9 @@ def set_source_energy_spectrum(source, rad: str, database=DEFAULT_DATABASE) -> N
     The source particle must be set before calling this function.
     If the source particle is "beta-/e-" or "beta+/e+", the function uses the
     continuous beta spectrum of the database (a histogram: the weights are the
-    mean dN/dE of each energy bin; the source multiplies them by the bin widths).
+    mean dN/dE of each energy bin, per MeV; the source multiplies them by the bin
+    widths, and scales its activity by the integral, the betas per decay).
+    With lines, the source scales its activity by the sum of the weights.
     Otherwise, the function uses the discrete lines for the given particle.
 
     """
@@ -236,6 +238,10 @@ def set_source_energy_spectrum(source, rad: str, database=DEFAULT_DATABASE) -> N
                     f"(one of {all_beta_plus_radionuclides})"
                 )
             rad_spectrum = __get_rad_beta_spectrum(rad)
+            # RADAR gives the probability of each bin: the source needs densities
+            rad_spectrum.weights = rad_spectrum.weights / (
+                np.diff(rad_spectrum.energy_bin_edges) / g4_units.MeV
+            )
         else:
             kind = "beta-" if source.particle in ("beta-", "e-") else "beta+"
             try:

@@ -597,7 +597,9 @@ Beta spectra are provided through the `get_spectrum` function with the type "b-s
 (databases "icrp107" and "ensdf"), or "beta-" with the database "radar".
 Radar data comes from `[doseinfo-radar] <https://www.doseinfo-radar.com/RADARDecay.html>`_ (`[direct link to the excel file] <https://www.doseinfo-radar.com/BetaSpec.zip>`_).
 The weights are densities (dN/dE, per decay and per MeV): the source multiplies each weight by
-the width of its bin.
+the width of its bin, and scales its activity by the integral of the histogram (for a radionuclide
+spectrum: the betas per decay). The RADAR file gives the probability of each bin: divide it by the
+bin width (in MeV) to get a density (`set_source_energy_spectrum` does it).
 
 .. code:: python
 

@@ -307,6 +307,16 @@ Beta spectra
 
    Lu177 beta- spectrum. The two sources agree; ENSDF has a finer grid.
 
+* The ICRP 107 spectrum is given at points, on a grid that gets coarse at
+  high energy (bins up to 500 keV). The source of opengate takes a histogram
+  (a density per bin) and scales its activity by its integral. Earlier
+  versions of ``set_source_energy_spectrum`` gave the density at the lower
+  edge of each bin: for Lu177, Y90, F18, I131 and Sm153, the mean energy was
+  5 % too high (Lu177: 140.3 keV instead of 133.3 keV) and so was the number
+  of betas per decay (Lu177: 1.049 instead of 1.002). It now gives the mean density
+  of each bin (trapezoid rule): the mean energies are within 0.6 % of those
+  of ICRP 107.
+
 Half-lives
 ~~~~~~~~~~
 

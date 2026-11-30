@@ -19,8 +19,9 @@ materials and densities) and a SPECT or PET (the activity).
 ``opengate_dose_rate`` does it with two simulations (VRT mode, see
 :ref:`dose_rate_vrt_label`):
 
-* the **electrons** (the beta spectrum): they deposit their energy within a
-  millimetre, scored along their short tracks;
+* the **electrons** (the beta spectrum, the conversion and Auger electrons):
+  they deposit their energy within a millimetre, scored along their short
+  tracks;
 * the **photons** (the gamma lines, and the X-rays): they cross the whole
   patient, scored with the track length estimator (TLE), which deposits
   energy in every voxel a photon crosses, not only where it interacts.
@@ -141,6 +142,17 @@ Method
   Lu177. ``gamma_tle`` mode: the photons of the decay, scored with the TLE.
   ``e-`` mode: the beta electrons, scored analog, and their bremsstrahlung with
   the TLE. Dose grid: the activity grid (4 mm).
+* **Note**: the ``e-`` mode of this study simulated the beta spectrum only.
+  The spectrum given to the source was 5 % too hard (mean 140.3 keV instead of
+  134.0 keV for Lu177) and its integral, which sets the number of electrons per
+  decay, 5 % too high (1.049 instead of 1.002): 147.1 keV per decay. Since
+  then, the beta spectrum is sampled correctly and a second source emits the
+  conversion and Auger electrons (14.6 keV per decay): 148.8 keV per decay,
+  so electron doses about 1 % higher (see :ref:`deep-dive-radionuclide-data`).
+  The second source adds 1.2 electrons per decay, most of a few keV: in the
+  test035b phantom, 13 % more steps and about 25 % more time per decay.
+  The results below compare settings with the same electron source: the
+  conclusions on the navigation, the tolerance and the CT grid hold.
 * **CT grids**: the native CT, and the CT resampled to 2.5 and 5 mm.
 * **Metrics**: the tracking time T; the median relative uncertainty u of the
   dose in the voxels above 10 % of the maximum; the efficiency 1 / (u² T); the
@@ -419,9 +431,10 @@ T (u_measured / u)².
 Electrons
 ~~~~~~~~~
 
-``e-`` mode: the beta electrons, scored analog (a 1 m production cut for the
-electrons: no secondary electrons, the energy is deposited along the track),
-and their bremsstrahlung photons, scored with the TLE.
+``e-`` mode: the beta electrons (in this study, without the conversion and
+Auger electrons, see the note in `Method`_), scored analog (a 1 m production
+cut for the electrons: no secondary electrons, the energy is deposited along
+the track), and their bremsstrahlung photons, scored with the TLE.
 
 **No gain.** On the native CT, at 0.05 g/cm³, 10\ :sup:`8` decays: 16.2
 steps per electron with the nested navigation, 15.5 with the regular one. The
