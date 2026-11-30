@@ -538,7 +538,8 @@ only b-spectra is histogram based (see next section), the rest are discrete. ``d
 
 The gamma yields differ between the databases. For Lu177, ICRP 107 gives 6.4 % at 112.9 keV and 11.0 % at 208.4 keV,
 while the recent evaluations (DDEP, ENSDF) give about 6.22 % and 10.4 %. For Tc99m, In111 and I131, the
-differences are below 1 %.
+differences are below 1 %. The deep dive :ref:`deep-dive-radionuclide-data` compares the three
+sources on all the nuclides.
 
 DDEP data comes from the `[LNHB tables] <https://www.lnhb.fr/nuclear-data/module-lara/>`__ (see
 ``opengate/data/readme_rad_spectrum.md`` for the versions).
