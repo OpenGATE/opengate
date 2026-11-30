@@ -113,6 +113,7 @@ The ``radionuclide`` parameter accepts several flexible formats:
 
 .. note::
    - **Beta/gamma emitters** (such as Lu-177, Y-90, I-131, In-111) can run in either accelerated ``vrt`` mode or ``analog`` mode.
+   - **Beta+ emitters** (such as F-18, Ga-68, Cu-64): the VRT modes do not simulate the positrons nor their annihilation photons yet; use ``analog`` mode.
    - **Alpha emitters** (such as Ac-225, Ra-223) and generic ions (``"89 225"``) do not have a beta spectrum and should be run in ``analog`` mode (``source.particle = "ion"`` with full radioactive decay enabled). When an alpha emitter or generic ion is detected, ``opengate_dose_rate`` automatically selects ``analog`` mode.
 
 Simulation outputs

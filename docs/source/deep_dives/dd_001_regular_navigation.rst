@@ -513,6 +513,10 @@ Limits and discussion
 ---------------------
 
 * One patient, one radionuclide (Lu177), one machine.
+* No annihilation photons yet: the VRT modes of ``opengate_dose_rate``
+  simulate the electrons (``e-``) and the gamma and X-ray lines (``gamma``,
+  ``gamma_tle``), but not the positrons of beta+ emitters nor their
+  annihilation photons. For F18, Ga68 or Cu64, use the ``analog`` mode.
 * The split applies to the TLE photon steps only. The electron steps are
   short (most Lu177 betas stop in less than 1 mm) and are scored as before.
 * With the ``DoseActor`` (``analog`` and ``gamma`` modes of
