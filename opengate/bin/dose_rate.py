@@ -40,6 +40,21 @@ CONTEXT_SETTINGS = dict(help_option_names=["-h", "--help"])
     help="Radionuclide name (e.g. Lu177, Y90, Ac225) or ion 'Z A' (e.g. '89 225') (overrides JSON).",
 )
 @click.option(
+    "--database",
+    default=None,
+    type=str,
+    help="Decay data: ensdf, icrp107 or ddep, or a comma-separated list tried in "
+    "order (default: from JSON or 'ensdf,icrp107').",
+)
+@click.option(
+    "--min-line-energy",
+    default=None,
+    type=float,
+    help="In the e-, gamma, gamma_tle and vrt modes, skip the electron and photon "
+    "lines below this energy, in keV (default: from JSON or 1). A larger value "
+    "loses their energy.",
+)
+@click.option(
     "--e-factor",
     default=None,
     type=float,
@@ -92,6 +107,8 @@ def go(
     mode,
     activity,
     radionuclide,
+    database,
+    min_line_energy,
     e_factor,
     bremsstrahlung,
     voxel_navigation,
@@ -147,6 +164,13 @@ def go(
     # Apply overrides from CLI
     if radionuclide is not None:
         param.radionuclide = radionuclide
+
+    if database is not None:
+        dbs = [d.strip() for d in database.split(",") if d.strip()]
+        param.database = dbs[0] if len(dbs) == 1 else dbs
+
+    if min_line_energy is not None:
+        param.min_line_energy_keV = min_line_energy
 
     if activity is not None:
         param.activity_bq = activity

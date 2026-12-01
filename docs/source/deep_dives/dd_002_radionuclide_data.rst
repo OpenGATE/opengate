@@ -17,7 +17,7 @@ emitted particles: the gamma and X lines, the electrons, the beta spectra.
 Three evaluated sources give them:
 
 * **ICRP 107** (2008): one evaluation of 1252 nuclides, made for the
-  dosimetry of the ICRP. It is the default of ``get_spectrum``.
+  dosimetry of the ICRP.
 * **ENSDF**: the evaluated nuclear structure data file of the international
   network (NNDC, IAEA), revised mass chain by mass chain. Geant4 uses it for
   its radioactive decay.
@@ -41,16 +41,21 @@ nuclides, explains where they come from, and tells which source to use.
 Summary and recommendation
 --------------------------
 
-* For the gamma lines of Tc99m, Lu177, In111 and I131, use
-  ``database="ddep"``. For Lu177 it lowers the yields by 3 % (113 keV) and
-  5.6 % (208 keV) compared to ICRP 107, the default.
-* For the other nuclides, ICRP 107 is the only complete source in opengate.
-  Check the figure `Nuclear medicine`_ and the tables below for your
-  nuclide: most lines agree within 1 to 2 %.
-* The beta spectra of ICRP 107 agree with ENSDF (Lu177: mean energy
-  134.0 keV vs 132.6 keV). Keep them.
-* Keep ICRP 107 to compare with the ICRP dose coefficients, which are
-  computed with it.
+* ``get_spectrum`` and ``set_source_energy_spectrum`` have no default
+  database: the choice must be written in the script. Use ENSDF, the data
+  of the radioactive decay of Geant4, so that a source with a spectrum emits
+  the same lines as an ion source: ``database=["ensdf", "icrp107"]`` takes
+  ICRP 107 when ENSDF has no absolute intensities (about 180 nuclides). For
+  the beta+ spectra, prefer ICRP 107 (see `Beta spectra`_). The tools
+  (``opengate_dose_rate``, the SPECT configuration) use
+  ``["ensdf", "icrp107"]`` by default and record it.
+* DDEP and ENSDF agree within 0.7 % (median) on the gamma lines above 1 %
+  per decay; DDEP gives the uncertainties and, for some nuclides, a more
+  recent evaluation (Ra223, Re188: see `Nuclear medicine`_). Use
+  ``database="ddep"`` to follow the metrology tables.
+* ICRP 107 is 2.7 % (113 keV) and 5.7 % (208 keV) above ENSDF and DDEP
+  for Lu177. Keep it (``database="icrp107"``) to compare with the ICRP dose
+  coefficients, which are computed with it.
 * With ICRP 107, the lines of a short-lived daughter isomer belong to the
   daughter: a Cs137 source has no 662 keV line, add Ba137m. ENSDF and DDEP
   give them with the parent.
@@ -62,7 +67,7 @@ How to
 
    from opengate.sources.utility import get_spectrum
 
-   # gamma lines of Lu177: DDEP instead of ICRP 107 (default)
+   # gamma lines of Lu177 from DDEP (the database is required)
    spectrum = get_spectrum("Lu177", "gamma", database="ddep")
 
    source = sim.add_source("GenericSource", "lu177")

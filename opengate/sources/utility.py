@@ -1,7 +1,6 @@
 from box import Box
 import pathlib
 import numpy as np
-import json
 import radionuclide_data as rd
 
 from ..utility import g4_units
@@ -24,12 +23,18 @@ all_beta_plus_radionuclides = [
 # The decay data come from the package radionuclide-data
 # (https://github.com/OpenGATE/radionuclide-data), see the deep dive
 # "Radionuclide decay data: ICRP 107, ENSDF and DDEP compared".
-# "radar" is not in this package: beta- spectra of RADAR
-# (opengate/data/rad_beta_spectrum.json) and beta+ spectra of LNHB
-# (opengate/sources/beta_plus_spectra).
-DEFAULT_DATABASE = "icrp107"
+# The beta+ spectra of energy.type = "F18" (etc.) are BetaShape 2.2 spectra
+# of the LNHB, in opengate/sources/beta_plus_spectra (get_lnhb_beta_plus_spectrum).
+# get_spectrum and set_source_energy_spectrum have no default database: the
+# choice changes the yields by several % (Lu177: ICRP 107 is 3 to 6 % above
+# ENSDF and DDEP), so it must be written in the script.
+# DEFAULT_DATABASE is the default of the tools (opengate_dose_rate, SPECT
+# config), which record it in their parameters: ENSDF, the data of the
+# radioactive decay of Geant4 (a source with a spectrum emits the same as an
+# ion source), and ICRP 107 when ENSDF has no absolute intensities.
+DEFAULT_DATABASE = ["ensdf", "icrp107"]
 RADIONUCLIDE_DATABASES = ["icrp107", "ensdf", "ddep"]
-ALL_DATABASES = RADIONUCLIDE_DATABASES + ["radar"]
+ALL_DATABASES = RADIONUCLIDE_DATABASES
 DEFAULT_SPECTRUM_TYPE = "gamma"
 
 # spectrum types: the emission types of radionuclide-data, the names used by
@@ -57,19 +62,43 @@ icrp107_emissions = list(emission_types) + ["b-spectra"]
 
 
 def _check_database(database):
-    """database: a name or a list of names (tried in order). 'radar' alone only."""
+    """database: a name or a list of names (tried in order). There is no
+    default: None is an error."""
+    if (
+        isinstance(database, str)
+        and database.lower() == "radar"
+        or (
+            not isinstance(database, str)
+            and database is not None
+            and "radar" in database
+        )
+    ):
+        fatal(
+            'The database "radar" was removed. Beta- spectra: use "ensdf" or '
+            '"icrp107" (the RADAR file had 20 bins only). Gamma lines: "ddep" '
+            "(the former radar gammas were DDEP values). LNHB beta+ tables: "
+            "get_lnhb_beta_plus_spectrum(rad_name)."
+        )
+    if database is None:
+        fatal(
+            "No database given for the radionuclide spectrum: set database to "
+            f"one of {ALL_DATABASES} or a list of them. The yields differ by "
+            'several %. "ensdf" is the data of the radioactive decay of Geant4 '
+            '(as an ion source), "icrp107" the data of the ICRP dose '
+            'coefficients, "ddep" the metrology tables (LNHB). For example '
+            'database="ensdf", or ["ensdf", "icrp107"] (ICRP 107 when ENSDF has '
+            "no absolute intensities)."
+        )
     dbs = [database] if isinstance(database, str) else list(database)
     dbs = [db.lower() for db in dbs]
     for db in dbs:
         if db not in ALL_DATABASES:
             fatal(f"Unknown database '{db}', must be one of {ALL_DATABASES}")
-    if "radar" in dbs and len(dbs) > 1:
-        fatal('The database "radar" cannot be in a list of databases')
     return dbs[0] if len(dbs) == 1 else dbs
 
 
 def get_spectrum(
-    rad_name: str, spectrum_type=DEFAULT_SPECTRUM_TYPE, database=DEFAULT_DATABASE
+    rad_name: str, spectrum_type=DEFAULT_SPECTRUM_TYPE, database=None
 ) -> Box:
     """
     Retrieve the spectrum of a given radionuclide from the specified database.
@@ -88,13 +117,12 @@ def get_spectrum(
         Continuous spectrum: "b-spectra", returned as a histogram (see Returns).
         To set a source, use :py:func:`set_source_energy_spectrum` instead.
 
-    database : str or list of str, optional
-        The database to retrieve the spectrum from. Default is "icrp107".
+    database : str or list of str
+        The database to retrieve the spectrum from. Required: there is no
+        default (the yields differ by several % between the databases).
         - "icrp107": ICRP 107 (2008), all types, 1252 radionuclides.
         - "ensdf": ENSDF (IAEA), all types, about 1700 radionuclides.
         - "ddep": DDEP (LNHB), photon and alpha lines, about 230 radionuclides.
-        - "radar": beta- spectra from RADAR, beta+ spectra from LNHB (for
-          "e+": the raw LNHB table). For gammas, "radar" is an old name of "ddep".
         A list, e.g. ["ddep", "ensdf", "icrp107"], uses the first database that
         has the radionuclide and the type.
 
@@ -112,12 +140,13 @@ def get_spectrum(
     fatal
         If the radionuclide or the type is not in the database.
     """
+    if spectrum_type == "b-spectra":
+        try:
+            return __get_beta_histogram(rad_name, None, _check_database(database))
+        except (rd.NotInDatabase, ValueError) as e:
+            fatal(f"get_spectrum: {e}")
     database = _check_database(database)
-    if database == "radar":
-        return __get_radar_spectrum(rad_name, spectrum_type)
     try:
-        if spectrum_type == "b-spectra":
-            return __get_beta_histogram(rad_name, None, database)
         if spectrum_type not in emission_types:
             fatal(
                 f"Unknown spectrum type '{spectrum_type}', must be one of "
@@ -191,21 +220,7 @@ def __get_beta_histogram(rad_name, kind, database):
     )
 
 
-def __get_radar_spectrum(rad_name, spectrum_type):
-    if spectrum_type in ("beta+", "e+"):
-        return __read_beta_plus_spectra(rad_name)
-    if spectrum_type in ("beta-", "e-", "b-spectra"):
-        return __get_rad_beta_spectrum(rad_name)
-    if spectrum_type == "gamma":
-        warning(
-            'The gamma lines of database "radar" are DDEP values: '
-            'use database="ddep" instead.'
-        )
-        return get_spectrum(rad_name, "gamma", "ddep")
-    fatal(f'database "radar" does not contain spectrum type {spectrum_type}')
-
-
-def set_source_energy_spectrum(source, rad: str, database=DEFAULT_DATABASE) -> None:
+def set_source_energy_spectrum(source, rad: str, database=None) -> None:
     """
     Set the energy spectrum of a source.
 
@@ -215,8 +230,9 @@ def set_source_energy_spectrum(source, rad: str, database=DEFAULT_DATABASE) -> N
         The source to set the energy spectrum for
     rad : str
         The name of the radionuclide to use
-    database : str or list of str, optional
-        The database to use (see :py:func:`get_spectrum`). The default is "icrp107".
+    database : str or list of str
+        The database to use (see :py:func:`get_spectrum`). Required: there is no
+        default.
 
     Notes
     -----
@@ -231,23 +247,11 @@ def set_source_energy_spectrum(source, rad: str, database=DEFAULT_DATABASE) -> N
     """
     if source.particle in ("beta-", "e-", "beta+", "e+"):
         database = _check_database(database)
-        if database == "radar":
-            if source.particle in ("beta+", "e+"):
-                fatal(
-                    'database "radar": for beta+, use source.energy.type = "F18" '
-                    f"(one of {all_beta_plus_radionuclides})"
-                )
-            rad_spectrum = __get_rad_beta_spectrum(rad)
-            # RADAR gives the probability of each bin: the source needs densities
-            rad_spectrum.weights = rad_spectrum.weights / (
-                np.diff(rad_spectrum.energy_bin_edges) / g4_units.MeV
-            )
-        else:
-            kind = "beta-" if source.particle in ("beta-", "e-") else "beta+"
-            try:
-                rad_spectrum = __get_beta_histogram(rad, kind, database)
-            except (rd.NotInDatabase, ValueError) as e:
-                fatal(f"set_source_energy_spectrum: {rad} {kind}: {e}")
+        kind = "beta-" if source.particle in ("beta-", "e-") else "beta+"
+        try:
+            rad_spectrum = __get_beta_histogram(rad, kind, database)
+        except (rd.NotInDatabase, ValueError) as e:
+            fatal(f"set_source_energy_spectrum: {rad} {kind}: {e}")
         source.energy.type = "spectrum_histogram"
         source.energy.spectrum_weights = rad_spectrum.weights
         source.energy.spectrum_energy_bin_edges = rad_spectrum.energy_bin_edges
@@ -258,13 +262,13 @@ def set_source_energy_spectrum(source, rad: str, database=DEFAULT_DATABASE) -> N
         source.energy.spectrum_energies = rad_spectrum.energies
 
 
-def __read_beta_plus_spectra(rad_name):
+def get_lnhb_beta_plus_spectrum(rad_name):
     """
-    read the file downloaded from LNHB
-    there are 15 lines-long header to skip
-    first column is E(keV)
-    second column is dNtot/dE b+
-    WARNING : bins width is not uniform (need to scale for density)
+    The beta+ spectrum of one of all_beta_plus_radionuclides (used by
+    source.energy.type = "F18", etc.): BetaShape 2.2 (X. Mougeot, LNHB, 2021),
+    files opengate/sources/beta_plus_spectra/<rad>/beta+_<rad>_tot.bs.
+    Return an array (n, 2): energy (keV), dNtot/dE (beta+ per decay per keV).
+    The energy grid is not uniform.
     """
     if rad_name not in all_beta_plus_radionuclides:
         fatal(f"rad_name {rad_name} not in {all_beta_plus_radionuclides}")
@@ -291,7 +295,7 @@ def compute_bins_density(bins):
 def get_rad_yield(rad_name):
     if rad_name not in all_beta_plus_radionuclides:
         return 1.0
-    data = __read_beta_plus_spectra(rad_name)
+    data = get_lnhb_beta_plus_spectrum(rad_name)
     ene = data[:, 0] / 1000  # convert from KeV to MeV
     proba = data[:, 1]
     _, total = compute_cdf_and_total_yield(proba, ene)
@@ -310,28 +314,6 @@ def compute_cdf_and_total_yield(data, bins):
     total = p.sum()
     cdf = np.cumsum(p) / total
     return cdf, total
-
-
-def __get_rad_beta_spectrum(rad: str):
-    path = gate_source_path.parent / "data" / "rad_beta_spectrum.json"
-    with open(path, "r") as f:
-        data = json.load(f)
-
-    if rad not in data:
-        fatal(f"get_rad_beta_spectrum: {path} does not contain data for ion {rad}")
-
-    # select data for specific ion
-    data = Box(data[rad])
-
-    bin_edges = data.energy_bin_edges
-    n = len(bin_edges) - 1
-    energies = [(bin_edges[i] + bin_edges[i + 1]) / 2 for i in range(n)]
-
-    data.energy_bin_edges = np.array(data.energy_bin_edges) * g4_units.MeV
-    data.weights = np.array(data.weights)
-    data.energies = np.array(energies) * g4_units.MeV
-
-    return data
 
 
 def _setter_hook_generic_source_particle(self, particle):

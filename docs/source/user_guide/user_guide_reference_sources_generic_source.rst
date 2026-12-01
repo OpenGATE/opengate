@@ -541,15 +541,31 @@ and ``spectrum.weights`` are the lines (weights per decay), ``spectrum.half_life
 The data come from the package `radionuclide-data <https://github.com/OpenGATE/radionuclide-data>`__.
 ``database`` can be:
 
-* "icrp107" (default): ICRP 107 (2008), 1252 radionuclides, all spectrum types;
-* "ensdf": ENSDF (IAEA), about 1700 radionuclides, all spectrum types;
+* "ensdf": ENSDF (IAEA), about 1700 radionuclides, all spectrum types, the data of the radioactive
+  decay of Geant4;
+* "icrp107": ICRP 107 (2008), 1252 radionuclides, all spectrum types, the data of the ICRP dose
+  coefficients;
 * "ddep": DDEP (LNHB), about 230 radionuclides, photon and alpha lines;
-* "radar": beta- spectra from RADAR (see below);
 * a list, e.g. ``["ddep", "ensdf", "icrp107"]``: the first database that has the radionuclide and
   the spectrum type.
 
 If the database does not have the radionuclide or the spectrum type, `get_spectrum` stops with an
 error (it never returns an empty spectrum).
+
+``database`` has no default: the yields differ by several % between the databases (Lu177: ICRP 107 is
+3 to 6 % above ENSDF and DDEP), so the choice must appear in the script. Without it, `get_spectrum`
+stops with an error. Some guidance (see the deep dive :ref:`deep-dive-radionuclide-data`):
+
+* "ensdf": the same data as an ion source (radioactive decay of Geant4). With
+  ``["ensdf", "icrp107"]``, ICRP 107 is used for the about 180 nuclides for which ENSDF has no
+  absolute intensities.
+* "icrp107": to compare with the ICRP dose coefficients, which are computed with it.
+* "ddep": the metrology tables, with their uncertainties.
+* For the beta+ spectra, prefer "icrp107": many ENSDF beta+ spectra do not integrate to the beta+
+  intensities.
+
+The tools (``opengate_dose_rate``, the SPECT configuration) have a parameter ``database``, by default
+``["ensdf", "icrp107"]``, recorded with their other parameters.
 
 The gamma yields differ between the databases. For Lu177, ICRP 107 gives 6.4 % at 112.9 keV and 11.0 % at 208.4 keV,
 while the recent evaluations (DDEP, ENSDF) give about 6.22 % and 10.4 %. For Tc99m, In111 and I131, the
@@ -594,17 +610,18 @@ One can configure a generic source to produce particles with energies according 
 Histograms are defined in the same way as `numpy`, using bin edges and histogram values.
 
 Beta spectra are provided through the `get_spectrum` function with the type "b-spectra"
-(databases "icrp107" and "ensdf"), or "beta-" with the database "radar".
-Radar data comes from `[doseinfo-radar] <https://www.doseinfo-radar.com/RADARDecay.html>`_ (`[direct link to the excel file] <https://www.doseinfo-radar.com/BetaSpec.zip>`_).
+(databases "ensdf" and "icrp107"; DDEP has no beta spectra).
 The weights are densities (dN/dE, per decay and per MeV): the source multiplies each weight by
 the width of its bin, and scales its activity by the integral of the histogram (for a radionuclide
-spectrum: the betas per decay). The RADAR file gives the probability of each bin: divide it by the
-bin width (in MeV) to get a density (`set_source_energy_spectrum` does it).
+spectrum: the betas per decay). If your weights are the probabilities of the bins, divide them by
+the bin widths (in MeV), or the activity will be scaled by the bin width.
 
 .. code:: python
 
-   spectrum = gate.sources.utility.get_spectrum("Lu177", "b-spectra", database="icrp107")
-   spectrum = gate.sources.utility.get_spectrum("Lu177", "beta-", database="radar")
+   spectrum = gate.sources.utility.get_spectrum("Lu177", "b-spectra", database="ensdf")
+
+The database "radar" (beta- spectra of RADAR, 20 bins per radionuclide) was removed: use "ensdf"
+or "icrp107".
 
 The function `set_source_energy_spectrum(source, "Lu177", database)` does it all: with a source
 particle "e-" or "e+", it sets the beta spectrum (histogram), otherwise the lines of this particle.
@@ -621,7 +638,8 @@ The source can be configured like this:
    source.energy.spectrum_energy_bin_edges = spectrum.energy_bin_edges
    source.energy.spectrum_weights = spectrum.weights
 
-For example, using this (which is what you get from `get_spectrum("Lu177", "beta-", database="radar")`):
+For example, a coarse Lu177 beta- spectrum (20 bins of 24.9 keV; with equal bins, the probabilities
+of the bins are proportional to the densities, but the activity is then scaled by the bin width):
 
 .. code:: python
 
@@ -659,12 +677,17 @@ There is some predefined energy spectrum of positron (e+):
    source.particle = 'e+'
    source.energy.type = 'F18'  # F18 or Ga68 or C11 ...
 
-It means the positrons will be generated following the (approximated)
-energy spectrum of the F18 ion. Source code is
-``GateSPSEneDistribution.cpp``. Energy spectrum for beta+ emitters are
-available : F18, Ga68, Zr89, Na22, C11, N13, O15, Rb82. See
-http://www.lnhb.fr/nuclear-data/module-lara. One example is available in
-``test031``.
+It means the positrons will be generated following the energy spectrum
+of the beta+ of F18. The spectra are available for F18, Ga68, Zr89, Na22,
+C11, N13, O15 and Rb82. They are BetaShape 2.2 spectra (X. Mougeot, LNHB,
+2021, Phys. Rev. C 91, 055504), from the `LNHB
+<http://www.lnhb.fr/nuclear-data/module-lara>`__, in
+``opengate/sources/beta_plus_spectra``
+(``get_lnhb_beta_plus_spectrum("F18")`` reads one). They agree with the
+ENSDF spectra of radionuclide-data (mean energy within 0.1 %).
+With this energy type, the activity is not scaled by the beta+ yield:
+multiply it by ``get_rad_yield("F18")`` (0.97 for F18) to get the positrons
+per decay. One example is available in ``test031``.
 
 
 Confined source
