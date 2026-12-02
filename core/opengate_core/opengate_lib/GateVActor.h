@@ -161,17 +161,19 @@ public:
 
   std::map<std::string, ActorOutputInfo_t> fActorOutputInfos;
 
-  struct threadLocalT {
-    std::vector<std::pair<const G4VPhysicalVolume *, const G4VPhysicalVolume *>>
-        attachedToVolumeExitPairs;
+  struct threadLocalAttachedT {
+    // physical volumes of the attached volume(s), used to detect exiting steps
+    std::vector<const G4VPhysicalVolume *> attachedPhysicalVolumes;
+    // true if the actor is attached to a world (exiting = world boundary)
+    bool attachedToWorld = false;
   };
 
   void SetSourceManager(GateSourceManager *s);
 
   void SetMotherAttachedToVolumeName(const std::string &attachedToVolumeName);
-  void ClearAttachedVolumeExitPairs();
-  void AddAttachedVolumeExitPair(G4VPhysicalVolume *attachedVolume,
-                                 G4VPhysicalVolume *motherVolume);
+  void ClearAttachedPhysicalVolumes();
+  void AddAttachedPhysicalVolume(G4VPhysicalVolume *attachedVolume);
+  void SetAttachedToWorldFlag(bool b);
 
   // List of actions (set to trigger some actions)
   // Can be set either on cpp or py side
@@ -180,7 +182,7 @@ public:
   // Name of the mother volume (logical volume)
   std::string fAttachedToVolumeName;
   std::string fAttachedToVolumeMotherName;
-  mutable G4Cache<threadLocalT> fThreadLocalExitPairsData;
+  mutable G4Cache<threadLocalAttachedT> fThreadLocalAttachedData;
 
   // Pointer to the filter
   GateVFilter *fFilter;
