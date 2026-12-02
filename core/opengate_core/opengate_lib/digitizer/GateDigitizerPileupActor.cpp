@@ -115,18 +115,20 @@ void GateDigitizerPileupActor::EndOfEventAction(const G4Event *) {
 
 void GateDigitizerPileupActor::EndOfRunAction(const G4Run *) {
 
-  fTimeSorter->OnEndOfRunAction(
-      [this]() { fOutputDigiCollection->FillToRootIfNeeded(true); },
-      [this]() {
-        ProcessTimeSortedDigis();
-        // Process all pile-up windows which still have an expiry item.
-        while (fWindowExpiry.size() > 0) {
-          auto &window =
-              fVolumePileupWindows.at(fWindowExpiry.front().volumeHash);
-          ProcessPileupWindow(window);
-          fWindowExpiry.pop();
-        }
-      });
+  // The digis released by the time sorter at the end of the run form the
+  // end-of-run batch, processed by the downstream actors in their
+  // EndOfRunAction (see GateVDigitizerWithOutputActor::EndOfRunAction).
+  fOutputDigiCollection->SetBeginOfEventIndex();
+  const auto lastThreadWork = [this]() {
+    ProcessTimeSortedDigis();
+    // Process all pile-up windows which still have an expiry item.
+    while (fWindowExpiry.size() > 0) {
+      auto &window = fVolumePileupWindows.at(fWindowExpiry.front().volumeHash);
+      ProcessPileupWindow(window);
+      fWindowExpiry.pop();
+    }
+  };
+  fTimeSorter->OnEndOfRunAction([]() {}, lastThreadWork);
 }
 
 GateDigitizerPileupActor::PileupWindow &

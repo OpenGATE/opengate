@@ -306,6 +306,13 @@ thread observes a new maximum ``GlobalTime`` difference across threads:
                          + max(fMaxGlobalTimePerThread)
                          - min(fMaxGlobalTimePerThread))
 
+A thread that has not ingested any digi yet in the current run counts as
+being at the first ``GlobalTime`` ingested in that run (``fFirstGlobalTime``),
+not at zero.  The time sorter is created again at each run: counting idle
+threads at zero would make the window as long as the start time of the run,
+and in the second and later runs nothing would leave the sorter before the
+end of the run.
+
 Outside of the barrier, the window grows monotonically and never shrinks, so
 a temporary burst of thread divergence leaves a permanent safety margin. The
 only place where ``fSortingWindow`` is reduced is the release of the
@@ -317,13 +324,38 @@ up with each other.
 End of Run — Flush
 ^^^^^^^^^^^^^^^^^^
 
-``OnEndOfRunAction()`` atomically decrements ``fNumActiveWorkingThreads``.
+``OnEndOfRunAction()`` first calls ``Ingest()``: the input may hold the
+end-of-run batch of an upstream time-sorting actor (see below).  It then
+atomically decrements ``fNumActiveWorkingThreads``.
 The thread that takes the counter to zero is the last active worker; it calls
 ``Process()`` and ``Flush()``, which drains all remaining digis from
 ``fSortedIndicesA`` into ``fOutputCollection`` without applying the sorting
 window, since no further digis will arrive.
 It then calls ``lastThreadWork()``.  Every thread subsequently calls
-``anyThreadWork()``.
+``anyThreadWork()``.  Since every thread ingests before it decrements the
+counter, the last thread sorts the end-of-run batch with all other digis.
+
+End-of-Run Batch
+^^^^^^^^^^^^^^^^
+
+The digis released by ``Flush()`` appear in the output collection of the
+actor during ``EndOfRunAction``, on the last thread, when no more
+``EndOfEventAction`` will be called.  The downstream actors process them as
+one more event, in their own ``EndOfRunAction``:
+
+* each digitizer actor first marks the start of the batch in its output
+  collection (``SetBeginOfEventIndex()``), then processes the new digis of its
+  input, as in ``EndOfEventAction`` (``GateVDigitizerWithOutputActor``,
+  energy windows, projection);
+* a time-sorting actor (pileup, dead time, coincidence sorter) ingests them
+  in ``OnEndOfRunAction()``;
+* the output collections are not cleared at the end of the run, so that the
+  next actor can read the batch.  They are written (or cleared) at the next
+  event, or in ``EndOfSimulationWorkerAction`` for the last run.
+
+Without an upstream time-sorting actor, the batch is empty.  The actors are
+called in the order they were added, so every actor runs after the actor
+that produces its input.
 
 
 Correctness of the Lock-Free Processing Path
@@ -543,7 +575,8 @@ Thread Lifecycle Summary
        (lock-free).
    * - ``EndOfRunAction``
      - All workers
-     - If thread sync is active: set ``barrierBypassed`` and notify all
+     - ``Ingest()`` of the end-of-run batch of the upstream actor (if any).
+       If thread sync is active: set ``barrierBypassed`` and notify all
        waiters, so no thread remains parked at the barrier.
        Decrement ``fNumActiveWorkingThreads`` (atomic).  Last thread:
        ``Process()`` then ``Flush()`` (both single-threaded at this point)
