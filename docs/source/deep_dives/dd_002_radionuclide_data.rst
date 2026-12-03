@@ -407,14 +407,16 @@ These points came up during the comparison and are not solved yet.
   Lu177 (6.226 vs 6.23 % at 113 keV) but are 0.35 % below ENSDF for In111
   at 171 keV (90.33 vs 90.65 %; 245 keV: 94.00 vs 94.09 %). It may be a
   different ENSDF version, or the way Geant4 builds the yields from the
-  level cascade (relative intensities and conversion coefficients). To
-  check with a simulation of an In111 ion source, counting the emitted
-  photons.
+  level cascade (relative intensities and conversion coefficients). A
+  simulation of an In111 ion source (Geant4 11.4.3, 10\ :sup:`6` decays)
+  confirms it: 90.39 % at 171 keV (-0.29 ± 0.10 %) and 93.97 % at 245 keV
+  (-0.13 ± 0.10 %). See :ref:`deep-dive-dose-rate-validation` for the
+  emissions per decay of five radionuclides, Geant4 against ENSDF.
 * **Auger electrons and X-rays.** ENSDF gives mostly the K-shell Auger
   electrons and X-rays; ICRP 107 also gives the L and M shells. For Lu177:
-  0.09 Auger electrons and 0.10 X-rays per decay in ENSDF, 1.1 and 1.37 in
-  ICRP 107. The energy per decay is close (Auger 0.96 vs 1.13 keV, X-rays
-  4.1 vs 3.5 keV), so the dose changes little, but the counts differ by a
+  0.09 Auger electrons and 0.09 X-rays per decay in ENSDF, 1.1 and 1.37 in
+  ICRP 107. The energy per decay is close (Auger 0.81 vs 1.13 keV, X-rays
+  3.4 vs 3.5 keV), so the dose changes little, but the counts differ by a
   factor of 10. Most of the ICRP 107 count is outer shell lines below
   1 keV: for Lu177, 1.28 X-rays per decay at 19 eV and 0.82 Auger
   electrons, 0.14 keV per decay in all. ``opengate_dose_rate`` skips the
