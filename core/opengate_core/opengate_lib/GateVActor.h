@@ -147,6 +147,14 @@ public:
 
   bool IsStepExitingAttachedVolume(const G4Step *step) const;
 
+  // Entering/exiting the attached volume for the current step. Only computed
+  // when fTrackAttachedVolumeCrossing is true (set by the actors that need
+  // it), for every step in the volume, before the filter.
+  bool IsCurrentStepEnteringAttachedVolume() const;
+  bool IsCurrentStepExitingAttachedVolume() const;
+  void UpdateAttachedVolumeCrossing(const G4Step *step) const;
+  bool fTrackAttachedVolumeCrossing = false;
+
   inline static std::string fOutputNameRoot = "root_output";
 
   struct ActorOutputInfo {
@@ -161,17 +169,27 @@ public:
 
   std::map<std::string, ActorOutputInfo_t> fActorOutputInfos;
 
-  struct threadLocalT {
-    std::vector<std::pair<const G4VPhysicalVolume *, const G4VPhysicalVolume *>>
-        attachedToVolumeExitPairs;
+  struct threadLocalAttachedT {
+    // physical volumes of the attached volume(s), used to detect exiting steps
+    std::vector<const G4VPhysicalVolume *> attachedPhysicalVolumes;
+    // true if the actor is attached to a world (exiting = world boundary)
+    bool attachedToWorld = false;
+    // the current track (event and track IDs) and if it is inside the
+    // attached volume (its last step in the volume did not exit it)
+    G4int eventID = -1;
+    G4int trackID = -1;
+    bool insideAttachedVolume = false;
+    // the current step enters / exits the attached volume
+    bool entering = false;
+    bool exiting = false;
   };
 
   void SetSourceManager(GateSourceManager *s);
 
   void SetMotherAttachedToVolumeName(const std::string &attachedToVolumeName);
-  void ClearAttachedVolumeExitPairs();
-  void AddAttachedVolumeExitPair(G4VPhysicalVolume *attachedVolume,
-                                 G4VPhysicalVolume *motherVolume);
+  void ClearAttachedPhysicalVolumes();
+  void AddAttachedPhysicalVolume(G4VPhysicalVolume *attachedVolume);
+  void SetAttachedToWorldFlag(bool b);
 
   // List of actions (set to trigger some actions)
   // Can be set either on cpp or py side
@@ -180,7 +198,7 @@ public:
   // Name of the mother volume (logical volume)
   std::string fAttachedToVolumeName;
   std::string fAttachedToVolumeMotherName;
-  mutable G4Cache<threadLocalT> fThreadLocalExitPairsData;
+  mutable G4Cache<threadLocalAttachedT> fThreadLocalAttachedData;
 
   // Pointer to the filter
   GateVFilter *fFilter;

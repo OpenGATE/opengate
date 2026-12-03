@@ -1079,10 +1079,8 @@ class ActorEngine(EngineBase):
                             actor, volume.g4_logical_volume
                         )
             # This must happen here, after Geant4 has constructed the physical
-            # volumes for the current world. The ActorBase hook resolves
-            # concrete (attached physical volume -> mother physical volume)
-            # pairs, which cannot be derived earlier from user_info alone.
-            actor.initialize_attached_volume_mother_pairs(world_name)
+            # volumes for the current world (used to detect exiting steps).
+            actor.initialize_attached_physical_volumes(world_name)
 
             # 4. Handle Biasing Operators/Actors (specific)
             # this is needed for MultiThread run
