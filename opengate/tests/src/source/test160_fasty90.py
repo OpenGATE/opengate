@@ -109,7 +109,7 @@ def check_activity(output, tables, threads=1):
 
 
 if __name__ == "__main__":
-    paths = utility.get_default_test_paths(__file__, output_folder="test115")
+    paths = utility.get_default_test_paths(__file__, output_folder="test160")
     tables = g4.GateFastY90Kernel.GetTables()
     check_fixed_count(paths.output / "single", 1, tables)
     check_activity(paths.output / "activity", tables)
