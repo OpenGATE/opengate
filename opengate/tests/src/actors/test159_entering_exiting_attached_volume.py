@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 
 """
-PhaseSpaceActor with steps_to_store = "exiting" and "entering" (issue #1301).
+PhaseSpaceActor with steps_to_store = "exiting" and "entering", and
+FluenceActor (counts the particles entering the attached volume), issue #1301.
 
 A volume in a vacuum world. Three volumes, where a particle crosses
 boundaries between parts of the attached volume (and may leave from one of
@@ -20,9 +21,13 @@ the world (exiting = world boundary) must contain the same particles
 "entering": a 140 keV gamma beam from outside, focused on the centre. In
 vacuum, each primary enters the volume exactly once and no secondary enters
 (they are created inside): the "entering" phase space must contain each
-primary once, the boundaries inside the volume must not count.
+primary once, the boundaries inside the volume must not count. Same for a
+FluenceActor with a single voxel covering the volume: the counts must be the
+number of primaries.
 """
 
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import itk
 import uproot
@@ -100,8 +105,15 @@ def run(paths, mode, source_location, n):
         ps.output_filename = f"test159_{mode}_{source_location}_{k}.root"
         phsps[k] = ps
 
+    if source_location == "outside":
+        fluence = sim.add_actor("FluenceActor", "fluence")
+        fluence.attached_to = vol.name
+        fluence.size = [1, 1, 1]
+        fluence.spacing = [60 * mm] * 3
+        fluence.output_filename = f"test159_{mode}_fluence.mhd"
+
     sim.physics_manager.physics_list_name = "G4EmStandardPhysics_option4"
-    sim.run(start_new_process=True)
+    sim.run()
 
     # read the phase spaces
     data = {}
@@ -147,6 +159,12 @@ def run(paths, mode, source_location, n):
     utility.print_test(
         b, f"{name}: 'entering' = 'first' for the primaries ({len(keys(ent))})"
     )
+    is_ok = is_ok and b
+    counts = itk.array_from_image(itk.imread(fluence.get_output_path("counts")))
+    b = np.isclose(counts.sum(), n)
+    utility.print_test(
+        b, f"{name}: FluenceActor counts = number of primaries ({counts.sum()} vs {n})"
+    )
     return is_ok and b
 
 
@@ -154,11 +172,20 @@ def main():
     paths = utility.get_default_test_paths(__file__, None, "test159")
     create_image(paths.output / "test159_image.mhd")
     n = 2000
-    is_ok = True
-    for mode in ["regular", "nested", "box"]:
-        for source_location in ["inside", "outside"]:
-            is_ok = run(paths, mode, source_location, n) and is_ok
-    utility.test_ok(is_ok)
+    # each simulation in its own process (the FluenceActor cannot be sent to
+    # a process started by sim.run(start_new_process=True))
+    configs = [
+        (mode, loc)
+        for mode in ["regular", "nested", "box"]
+        for loc in ["inside", "outside"]
+    ]
+    ctx = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(
+        max_workers=3, mp_context=ctx, max_tasks_per_child=1
+    ) as pool:
+        futures = [pool.submit(run, paths, m, loc, n) for m, loc in configs]
+        results = [f.result() for f in futures]
+    utility.test_ok(all(results))
 
 
 if __name__ == "__main__":

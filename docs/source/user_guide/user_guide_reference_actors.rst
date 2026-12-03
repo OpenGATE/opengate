@@ -316,7 +316,7 @@ FluenceActor
 Description
 ~~~~~~~~~~~
 
-This actor scores the particle fluence on a voxel grid, essentially by counting the number of particles passing through each voxel. When a particle enters a voxel, it records either the counts or the kinetic energy of the incoming particle. If a particle is created within a voxel of the geometry to which the Fluence Actor is attached, this particle is not counted as part of the incoming flux for that voxel. A basic example of its usage is provided below:
+This actor scores the particle fluence on a voxel grid. It counts the particles entering the volume to which it is attached, in the voxel of the grid where they enter: it records either the counts or the kinetic energy of the incoming particle. It is mostly used with a thin volume (a plane), to score the fluence through this plane. A particle created inside the attached volume is not counted. A boundary between two parts of the attached volume (voxels of an ImageVolume, daughter volumes) is not an entry, as for the "entering" option of the PhaseSpaceActor (Figure 1). A basic example of its usage is provided below:
 
 .. code-block:: python
 

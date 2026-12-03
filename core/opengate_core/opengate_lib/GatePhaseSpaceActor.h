@@ -39,9 +39,6 @@ public:
   // Called at the beginning of every track
   void PreUserTrackingAction(const G4Track *track) override;
 
-  // Called for every step in the volume, before the filter
-  void PreFilterSteppingAction(G4Step *) override;
-
   // Called every time a batch of step must be processed
   void SteppingAction(G4Step *) override;
 
@@ -60,9 +57,15 @@ public:
 
   int GetTotalNumberOfEntries() const;
 
-  void SetStoreEnteringStepFlag(bool b) { fStoreEnteringStep = true; }
+  void SetStoreEnteringStepFlag(bool b) {
+    fStoreEnteringStep = true;
+    fTrackAttachedVolumeCrossing = true;
+  }
 
-  void SetStoreExitingStepFlag(bool b) { fStoreExitingStep = true; }
+  void SetStoreExitingStepFlag(bool b) {
+    fStoreExitingStep = true;
+    fTrackAttachedVolumeCrossing = true;
+  }
 
   void SetStoreFirstStepInVolumeFlag(bool b) { fStoreFirstStepInVolume = true; }
 
@@ -73,12 +76,6 @@ protected:
   struct threadLocalT {
     bool fCurrentEventHasBeenStored;
     bool fFirstStepInVolume;
-    // the current track is inside the attached volume (its last step in the
-    // volume did not exit it)
-    bool fInsideAttachedVolume;
-    // the current step enters / exits the attached volume
-    bool fEntering;
-    bool fExiting;
   };
   G4Cache<threadLocalT> fThreadLocalData;
 

@@ -114,11 +114,6 @@ public:
   // Called every FillHits, should be overloaded
   virtual void SteppingAction(G4Step *) {}
 
-  // Called every FillHits, before the filter (so for all the steps in the
-  // volume). For actors that must follow the tracks, e.g. to know if a step
-  // enters the attached volume.
-  virtual void PreFilterSteppingAction(G4Step *) {}
-
   void SetOutputPath(const std::string &outputName,
                      const std::string &outputPath);
 
@@ -152,6 +147,14 @@ public:
 
   bool IsStepExitingAttachedVolume(const G4Step *step) const;
 
+  // Entering/exiting the attached volume for the current step. Only computed
+  // when fTrackAttachedVolumeCrossing is true (set by the actors that need
+  // it), for every step in the volume, before the filter.
+  bool IsCurrentStepEnteringAttachedVolume() const;
+  bool IsCurrentStepExitingAttachedVolume() const;
+  void UpdateAttachedVolumeCrossing(const G4Step *step) const;
+  bool fTrackAttachedVolumeCrossing = false;
+
   inline static std::string fOutputNameRoot = "root_output";
 
   struct ActorOutputInfo {
@@ -171,6 +174,14 @@ public:
     std::vector<const G4VPhysicalVolume *> attachedPhysicalVolumes;
     // true if the actor is attached to a world (exiting = world boundary)
     bool attachedToWorld = false;
+    // the current track (event and track IDs) and if it is inside the
+    // attached volume (its last step in the volume did not exit it)
+    G4int eventID = -1;
+    G4int trackID = -1;
+    bool insideAttachedVolume = false;
+    // the current step enters / exits the attached volume
+    bool entering = false;
+    bool exiting = false;
   };
 
   void SetSourceManager(GateSourceManager *s);

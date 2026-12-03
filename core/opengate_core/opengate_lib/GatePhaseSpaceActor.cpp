@@ -93,7 +93,6 @@ void GatePhaseSpaceActor::BeginOfRunAction(const G4Run *run) {
 void GatePhaseSpaceActor::BeginOfEventAction(const G4Event * /*event*/) {
   auto &l = fThreadLocalData.Get();
   l.fFirstStepInVolume = true;
-  l.fInsideAttachedVolume = false;
   if (fStoreAbsorbedEvent) {
     // The current event still has to be stored
     l.fCurrentEventHasBeenStored = false;
@@ -107,7 +106,6 @@ void GatePhaseSpaceActor::BeginOfEventAction(const G4Event * /*event*/) {
 void GatePhaseSpaceActor::PreUserTrackingAction(const G4Track *track) {
   auto &l = fThreadLocalData.Get();
   l.fFirstStepInVolume = true;
-  l.fInsideAttachedVolume = false;
   if (fDebug) {
     const auto id =
         G4RunManager::GetRunManager()->GetCurrentEvent()->GetEventID();
@@ -115,26 +113,6 @@ void GatePhaseSpaceActor::PreUserTrackingAction(const G4Track *track) {
               << track->GetParticleDefinition()->GetParticleName()
               << track->GetTrackID() << " eid=" << id << std::endl;
   }
-}
-
-// Called for every step in the volume, before the filter, so that the
-// inside/outside state of the track is known even when the filter rejects some
-// steps.
-void GatePhaseSpaceActor::PreFilterSteppingAction(G4Step *step) {
-  auto &l = fThreadLocalData.Get();
-  l.fEntering = false;
-  l.fExiting = false;
-  if (!fStoreEnteringStep && !fStoreExitingStep)
-    return;
-  // Entering: the pre step is on a boundary and the track was not inside the
-  // attached volume. A boundary between two parts of the volume (voxels,
-  // daughters) is not entering: the track was already inside. A track created
-  // inside the volume does not start on a boundary.
-  l.fEntering = step->GetPreStepPoint()->GetStepStatus() == fGeomBoundary &&
-                !l.fInsideAttachedVolume;
-  // Exiting: the post step is no longer in the attached volume
-  l.fExiting = IsStepExitingAttachedVolume(step);
-  l.fInsideAttachedVolume = !l.fExiting;
 }
 
 // Called every time a batch of steps must be processed
@@ -155,9 +133,11 @@ void GatePhaseSpaceActor::SteppingAction(G4Step *step) {
 
   auto &l = fThreadLocalData.Get();
 
-  // Computed in PreFilterSteppingAction
-  const bool entering = l.fEntering;
-  const bool exiting = l.fExiting;
+  // Computed by GateVActor::ProcessHits, before the filter
+  const bool entering =
+      fStoreEnteringStep && IsCurrentStepEnteringAttachedVolume();
+  const bool exiting =
+      fStoreExitingStep && IsCurrentStepExitingAttachedVolume();
 
   // When this is the first time we've seen this particle, fFirstStepInVolume is
   // true We then set it to false

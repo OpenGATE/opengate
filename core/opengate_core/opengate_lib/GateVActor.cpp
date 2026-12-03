@@ -13,6 +13,7 @@
 #include "GateSourceManager.h"
 #include "digitizer/GateDigiCollection.h"
 #include <G4LogicalVolumeStore.hh>
+#include <G4RunManager.hh>
 #include <G4SDManager.hh>
 #include <G4VTouchable.hh>
 #include <algorithm>
@@ -193,7 +194,9 @@ G4bool GateVActor::ProcessHits(G4Step *step, G4TouchableHistory *) {
 
     => so we decide to simplify and remove "touchable" in the following.
    */
-  PreFilterSteppingAction(step);
+  // Must be done for every step, even the ones rejected by the filter
+  if (fTrackAttachedVolumeCrossing)
+    UpdateAttachedVolumeCrossing(step);
   if (fFilter != nullptr) {
     if (!fFilter->Accept(step))
       return true;
@@ -304,4 +307,34 @@ bool GateVActor::IsStepExitingAttachedVolume(const G4Step *step) const {
       return true;
   }
   return false;
+}
+
+void GateVActor::UpdateAttachedVolumeCrossing(const G4Step *step) const {
+  auto &l = fThreadLocalAttachedData.Get();
+  // A new track has not been seen inside the volume yet
+  const auto *event = G4RunManager::GetRunManager()->GetCurrentEvent();
+  const G4int eventID = event != nullptr ? event->GetEventID() : -1;
+  const G4int trackID = step->GetTrack()->GetTrackID();
+  if (eventID != l.eventID || trackID != l.trackID) {
+    l.eventID = eventID;
+    l.trackID = trackID;
+    l.insideAttachedVolume = false;
+  }
+  // Entering: the pre step is on a boundary and the track was not inside the
+  // attached volume. A boundary between two parts of the volume (voxels,
+  // daughters) is not entering: the track was already inside. A track created
+  // inside the volume does not start on a boundary.
+  l.entering = step->GetPreStepPoint()->GetStepStatus() == fGeomBoundary &&
+               !l.insideAttachedVolume;
+  // Exiting: the post step is no longer in the attached volume
+  l.exiting = IsStepExitingAttachedVolume(step);
+  l.insideAttachedVolume = !l.exiting;
+}
+
+bool GateVActor::IsCurrentStepEnteringAttachedVolume() const {
+  return fThreadLocalAttachedData.Get().entering;
+}
+
+bool GateVActor::IsCurrentStepExitingAttachedVolume() const {
+  return fThreadLocalAttachedData.Get().exiting;
 }
