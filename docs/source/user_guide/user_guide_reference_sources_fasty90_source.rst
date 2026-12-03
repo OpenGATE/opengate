@@ -78,10 +78,25 @@ Model validity
 --------------
 
 The kernel was computed in water and extends to a radius of 12 mm. Use it for
-sources surrounded by water or materials with similar density and effective
-atomic number, with sufficient surrounding material to contain the kernel.
-This source is intended for PET and bremsstrahlung SPECT imaging. It does not
-score the omitted beta-electron energy deposition for dosimetry.
+sources with enough surrounding water or material of similar density and
+effective atomic number to contain the kernel. Lung and bone are outside the
+kernel's range of validity.
+
+In a `benchmark against full Geant4 electron transport
+<https://github.com/OpenGATE/opengate/pull/1161#issuecomment-6206143216>`_, a
+point source was placed at the center of a water sphere with a radius of 30 mm.
+For photons of at least 50 keV, FastY90 gave 2.3% fewer escaping photons per
+decay (17.512 versus 17.925 per 1,000 decays) and an 11.7% smaller mean photon
+birth radius measured from the decay point (2.153 versus 2.439 mm). The
+benchmark used GATE 10.1.1 with Geant4 11.4.0,
+``G4EmStandardPhysics_option4``, and 0.01 mm production cuts, with the FastY90
+positron branch disabled.
+
+FastY90 is intended for Y-90 PET and bremsstrahlung SPECT imaging. Its kernel
+omits beta-electron energy deposition. For Y-90 dosimetry, use the track-length
+estimator (TLE) workflow in
+:ref:`opengate_dose_rate <dose_rate_vrt_label>` with ``"mode": "e-"`` and
+``"bremsstrahlung": true`` in the JSON configuration.
 
 The upstream algorithm and tables are available in the
 `GATE 9.4.1 source <https://github.com/OpenGATE/Gate/blob/v9.4.1/source/physics/src/GateSourceFastY90.cc>`_
