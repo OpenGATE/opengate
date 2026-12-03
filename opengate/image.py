@@ -111,6 +111,27 @@ def create_image_like_info(info, allocate=True):
     return img
 
 
+def check_image_direction_is_identity(image, description):
+    """
+    The direction matrix (rotation or flip stored in the image header) is not
+    taken into account by ImageVolume and VoxelSource: the voxels are always
+    placed along the Geant4 axes. Ignoring it would silently mirror or rotate
+    the geometry or the activity, so we stop with an error instead (see #421).
+    """
+    direction = np.array(image.GetDirection())
+    n = direction.shape[0]
+    if not np.allclose(direction, np.eye(n)):
+        fatal(
+            f"The image used by {description} has a direction matrix that is not "
+            f"the identity:\n{np.round(direction, 6)}\n"
+            f"Image rotations and flips are not supported: the image would be "
+            f"interpreted without them, so the geometry or the activity would be "
+            f"silently mirrored or rotated. Please resample the image to an "
+            f"identity direction first (or simply reset the direction if the "
+            f"voxels are already in the expected order)."
+        )
+
+
 def get_info_from_image(image):
     info = Box()
     info.size = np.array(itk.size(image)).astype(int)
@@ -270,17 +291,22 @@ def align_image_with_physical_volume(
 
 
 def create_image_with_extent(extent, spacing=(1, 1, 1), margin=0):
+    # extent: two opposite corners (lists, tuples or arrays); margin in voxels
+    lower = np.asarray(extent[0], dtype=float)
+    upper = np.asarray(extent[1], dtype=float)
     # define the new size and spacing
     spacing = np.array(spacing).astype(float)
-    size = np.ceil((extent[1] - extent[0]) / spacing).astype(int) + 2 * margin
+    size = np.ceil((upper - lower) / spacing).astype(int) + 2 * margin
 
     # create image
     image = create_3d_image(size, spacing)
 
-    # The origin is considered to be at the center of first pixel.
-    # It is set such that the image is at the exact extent (bounding volume).
-    # The volume contour thus goes through the center of the first pixel.
-    origin = extent[0] + spacing / 2.0 - margin
+    # The origin is the center of the first pixel (ITK convention).
+    # Without margin, the lower corner of the extent is the edge (not the
+    # center) of the first pixel: the image covers the extent (the upper side
+    # is rounded up to a whole number of pixels). The margin adds whole pixels
+    # on each side, so the image stays centered on the extent.
+    origin = lower + spacing / 2.0 - margin * spacing
     image.SetOrigin(origin)
     return image
 
@@ -292,11 +318,23 @@ def create_image_with_volume_extent(volume, spacing=(1, 1, 1), margin=0):
     p_min = []
     p_max = []
     for vol in volume:
+        # bounding box of the solid (in its own frame), rotated and translated:
+        # the extent is the bounding box of its 8 corners
+        # FIXME: make this work in case if repeated volumes
         pMin_g4vec, pMax_g4vec = vol.bounding_limits
-        p_min.append(
-            vec_g4_as_np(pMin_g4vec) + vol.translation_list[0]
-        )  # FIXME: make this work in case if repeated volumes
-        p_max.append(vec_g4_as_np(pMax_g4vec) + vol.translation_list[0])
+        lo, hi = vec_g4_as_np(pMin_g4vec), vec_g4_as_np(pMax_g4vec)
+        corners = np.array(
+            [
+                [x, y, z]
+                for x in (lo[0], hi[0])
+                for y in (lo[1], hi[1])
+                for z in (lo[2], hi[2])
+            ]
+        )
+        rot = np.asarray(vol.rotation_list[0], dtype=float)
+        corners = corners @ rot.T + np.asarray(vol.translation_list[0], dtype=float)
+        p_min.append(corners.min(axis=0))
+        p_max.append(corners.max(axis=0))
 
     extent_lower = np.min(p_min, axis=0)
     extent_upper = np.max(p_max, axis=0)
@@ -315,6 +353,10 @@ def compute_image_3D_CDF(image):
     Compute the three CDF (Cumulative Density Function) for the given image
     Warning; numpy order is ZYX
 
+    Returns cdf_x[z, y, x], cdf_y[z, y] and cdf_z[z], as float64 numpy arrays:
+    cdf_x is the CDF along x of each row (z, y), cdf_y the CDF along y of each
+    plane z (summed along x), cdf_z the CDF along z (summed along x and y).
+
     :param image: itk image
     """
     # consider the image as a np array
@@ -322,39 +364,27 @@ def compute_image_3D_CDF(image):
     # a segfault in some cases (linux + multithread + multiple sources)
     # It is unclear why, but for now we use array_from_image that copy the data
     # array = itk.array_view_from_image(image)
-    array = itk.array_from_image(image)
+    array = itk.array_from_image(image).astype(np.float64)
 
     # normalize
     array = array / np.sum(array)
 
-    # Sum image on a single plane along X axis
+    def normalised_cumsum(a):
+        # cumulated sum along the last axis, normalised to 1 at the end, except
+        # where the sum is zero (kept as zeros)
+        t = np.cumsum(a, axis=-1)
+        last = t[..., -1:]
+        return np.divide(t, last, out=t, where=last != 0)
+
+    # X 3D CDF: along X, for each (z, y)
+    cdf_x = normalised_cumsum(array)
+    # Y 2D CDF: sum along X, then along Y, for each z
     sumx = np.sum(array, axis=2)
-    # Y axis, sum plane on a single axis along Y axis
+    cdf_y = normalised_cumsum(sumx)
+    # Z 1D CDF: sum along X and Y
     sumxy = np.sum(sumx, axis=1)
-    # X 3D CDF
-    cdf_x = []
-    for i in range(array.shape[0]):  # Z
-        cdf_x.append([])
-        for j in range(array.shape[1]):  # Y
-            # cumulated sum along X axis
-            t = np.cumsum(array[i][j])
-            # normalise if the last value (sum) is not zero
-            if t[-1] != 0:
-                t = t / t[-1]
-            cdf_x[i].append(t)
-
-    # Y 2D CDF
-    cdf_y = []
-    for i in range(len(sumx)):  # Z
-        t = np.cumsum(sumx[i])
-        if t[-1] != 0:
-            t = t / t[-1]
-        cdf_y.append(t)
-
-    # Z 1D CDF
     cdf_z = np.cumsum(sumxy) / np.sum(sumxy)
 
-    # return
     return cdf_x, cdf_y, cdf_z
 
 
@@ -579,3 +609,30 @@ def resample_itk_image(
         image, like, default_pixel_value=default_pixel_value, linear=linear
     )
     return image
+
+
+def compute_outside_distance_map(inside, spacing):
+    """
+    The distance map of the outside voxels of a mask, for GateImageMaskSolid
+    (an image volume with an outside).
+
+    inside: numpy array (z, y, x), True (non zero) for the inside voxels.
+    spacing: (x, y, z) in mm.
+    Returns a float32 array (z, y, x): for each outside voxel, a lower bound
+    of the distance from any point of the voxel to the inside region; 0 for
+    the inside voxels. It is the Euclidean distance between the voxel
+    centres (exact, scipy) minus one voxel diagonal: the point is within half
+    a diagonal of the centre of its voxel, and the nearest inside voxel
+    extends half a diagonal around its centre.
+    """
+    from scipy.ndimage import distance_transform_edt
+
+    inside = np.asarray(inside) != 0
+    if not inside.any():
+        # no inside voxel: any large value (the ray march jumps to the end)
+        return np.full(inside.shape, 1e30, dtype=np.float32)
+    sampling = np.asarray(spacing, dtype=float)[::-1]  # (z, y, x)
+    d = distance_transform_edt(~inside, sampling=sampling)
+    d -= np.sqrt(np.sum(sampling**2))
+    d[d < 0] = 0
+    return d.astype(np.float32)

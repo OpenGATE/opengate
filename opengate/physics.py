@@ -37,100 +37,6 @@ def translate_particle_name_gate_to_geant4(name):
         return name
 
 
-class UserLimitsPhysics(g4.G4VPhysicsConstructor):
-    """
-    Class to be registered to physics list.
-
-    It is essentially a refined version of StepLimiterPhysics which considers the user's
-    particles choice of particles to which the step limiter should be added.
-
-    """
-
-    def __init__(self):
-        """Objects of this class are created via the PhysicsEngine class.
-        The user should not create objects manually.
-
-        """
-        g4.G4VPhysicsConstructor.__init__(self, "UserLimitsPhysics")
-        self.physics_engine = None
-
-        self.g4_step_limiter_storage = {}
-        self.g4_special_user_cuts_storage = {}
-
-    def close(self):
-        self.g4_step_limiter_storage = None
-        self.g4_special_user_cuts_storage = None
-        self.physics_engine = None
-
-    @requires_fatal("physics_engine")
-    def ConstructParticle(self):
-        """Needs to be defined because C++ base class declares this as purely virtual member."""
-        pass
-
-    @requires_fatal("physics_engine")
-    def ConstructProcess(self):
-        """Overrides method from G4VPhysicsConstructor
-        that is called when the physics list is constructed.
-
-        """
-        ui = self.physics_engine.user_info_physics_manager
-
-        if len(ui.user_limits_particles) == 0:
-            self.physics_engine.simulation_engine.simulation.warn_user(
-                "No particles selected to which UserLimits (incl. step limiter) will be applied. No tracking cuts will be applied. Use sim.physics_manager.set_user_limits_particles()."
-            )
-
-        # process user input parameters
-        flag_all = "all" in ui.user_limits_particles
-        flag_all_charged = "all_charged" in ui.user_limits_particles
-        particles_to_consider = [
-            translate_particle_name_gate_to_geant4(p)
-            for p in ui.user_limits_particles
-            if p not in ["all", "all_charged"]
-        ]
-
-        known_g4_particles = list(
-            g4.G4ParticleTable.GetParticleTable().GetParticleList()
-        )
-        known_g4_particle_names = [p.GetParticleName() for p in known_g4_particles]
-
-        # check for consistency of particle names
-        wrong_particle_names = [
-            p for p in particles_to_consider if p not in known_g4_particle_names
-        ]
-        if len(wrong_particle_names) > 0:
-            fatal(
-                f"UserLimits were requested for the following unknown particles: {wrong_particle_names}"
-            )
-
-        for particle in known_g4_particles:
-            add_step_limiter = False
-            add_user_special_cuts = False
-            p_name = str(particle.GetParticleName())
-
-            if flag_all or p_name in particles_to_consider:
-                add_step_limiter = True
-                add_user_special_cuts = True
-            # this reproduces the logic of the Geant4's G4StepLimiterPhysics class
-            elif flag_all_charged and particle.GetPDGCharge() != 0:
-                add_step_limiter = True
-
-            if add_step_limiter is True or add_user_special_cuts is True:
-                pm = particle.GetProcessManager()
-                if add_step_limiter is True:
-                    # G4StepLimiter for the max_step_size cut
-                    g4_step_limiter = g4.G4StepLimiter("StepLimiter")
-                    pm.AddDiscreteProcess(g4_step_limiter, 1)
-                    # store limiter and cuts in lists to
-                    # to avoid garbage collection after exiting the methods
-                    self.g4_step_limiter_storage[p_name] = g4_step_limiter
-                if add_user_special_cuts is True:
-                    # G4UserSpecialCuts for the other cuts
-                    g4_user_special_cuts = g4.G4UserSpecialCuts("UserSpecialCut")
-                    pm.AddDiscreteProcess(g4_user_special_cuts, 1)
-                    self.g4_special_user_cuts_storage[p_name] = g4_user_special_cuts
-
-
 def retrieve_g4_physics_constructor_class(g4_physics_constructor_class_name):
     """
     Dynamically retrieve the requested Geant4 physics-constructor class.
@@ -611,14 +517,6 @@ class Region(GateObject):
         super().__init__(name=self.name, simulation=self.simulation)
         self.root_logical_volumes = {}
 
-    # this version will work when Volume inherits from GateObject
-    # def associate_volume(self, volume):
-    #     volume_name = volume.name
-    #     if volume_name not in self.root_logical_volumes.keys():
-    #         self.root_logical_volumes[volume_name] = volume
-    #     else:
-    #         fatal(f'This volume {volume_name} is already associated with this region.')
-
     def close(self):
         self.release_g4_references()
         self.physics_engine = None
@@ -666,6 +564,9 @@ class Region(GateObject):
 
         if volume_name in self.root_logical_volumes:
             fatal(f"This volume {volume_name} is already associated with this region.")
+        # Only the name is stored here: the volume may not exist yet (or the
+        # region may be deserialized before the volumes). The volume object is
+        # resolved later, in resolve_root_logical_volumes() (config phase).
         self.root_logical_volumes[volume_name] = None
         self.physics_manager.volumes_regions_lut[volume_name] = self
 
@@ -682,6 +583,48 @@ class Region(GateObject):
         # Python volume objects that will later receive their G4 logical volumes
         # during geometry construction.
         self.resolve_root_logical_volumes()
+        self.check_root_logical_volumes_not_parameterised()
+
+    def check_root_logical_volumes_not_parameterised(self):
+        """A region cannot start at a volume placed by a parameterisation
+        (RepeatParametrisedVolume), see #1275.
+
+        When Geant4 scans the regions, it goes down into a parameterised
+        daughter without checking whether its logical volume is the root of
+        another region: the region of the mother takes it over. The region is
+        then not part of the world, it gets no material-cuts couple, and the
+        first step in the volume crashes (segmentation fault). Setting the
+        region on the mother volume works.
+        """
+        # local import: avoid a circular import (geometry imports physics)
+        from .geometry.volumes import RepeatParametrisedVolume
+
+        for vol in self.simulation.volume_manager.volumes.values():
+            if not isinstance(vol, RepeatParametrisedVolume):
+                continue
+            repeated = vol.user_info["repeated_volume_name"]
+            if vol.name in self.root_logical_volumes:
+                fatal(
+                    f"Region '{self.name}' (production cuts, user limits or "
+                    f"EM switches) cannot be set on the volume '{vol.name}': "
+                    f"it is a RepeatParametrisedVolume and it has no logical "
+                    f"volume of its own. Set it on the mother volume "
+                    f"'{vol.mother}' instead: it then applies to all the "
+                    f"repeated volumes '{repeated}' (and to the other "
+                    f"daughters of '{vol.mother}')."
+                )
+            if repeated in self.root_logical_volumes:
+                fatal(
+                    f"Region '{self.name}' (production cuts, user limits or "
+                    f"EM switches) cannot be set on the volume '{repeated}': "
+                    f"this volume is repeated by the RepeatParametrisedVolume "
+                    f"'{vol.name}', and Geant4 does not support a region that "
+                    f"starts at a parameterised volume (the region is lost "
+                    f"and the simulation crashes). Set it on the mother volume "
+                    f"'{vol.mother}' instead: it then applies to all the "
+                    f"repeated volumes '{repeated}' (and to the other "
+                    f"daughters of '{vol.mother}')."
+                )
 
     def dump_production_cuts(self):
         s = ""
@@ -1159,7 +1102,7 @@ class OpticalSurface(GateObject):
 
             self.optical_surface_properties_dict = (
                 load_optical_surface_properties_from_xml(
-                    self.physics_manager.surface_properties_file,
+                    self.physics_manager.get_surface_properties_file(),
                     self.g4_surface_name,
                 )
             )

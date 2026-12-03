@@ -13,7 +13,9 @@
 #include "GateSourceManager.h"
 #include "digitizer/GateDigiCollection.h"
 #include <G4LogicalVolumeStore.hh>
+#include <G4RunManager.hh>
 #include <G4SDManager.hh>
+#include <G4VTouchable.hh>
 #include <algorithm>
 #include <unordered_set>
 
@@ -44,24 +46,23 @@ void GateVActor::SetMotherAttachedToVolumeName(
   fAttachedToVolumeMotherName = attachedToVolumeName;
 }
 
-void GateVActor::ClearAttachedVolumeExitPairs() {
-  fThreadLocalExitPairsData.Get().attachedToVolumeExitPairs.clear();
+void GateVActor::ClearAttachedPhysicalVolumes() {
+  auto &l = fThreadLocalAttachedData.Get();
+  l.attachedPhysicalVolumes.clear();
+  l.attachedToWorld = false;
 }
 
-void GateVActor::AddAttachedVolumeExitPair(G4VPhysicalVolume *attachedVolume,
-                                           G4VPhysicalVolume *motherVolume) {
-  if (attachedVolume == nullptr || motherVolume == nullptr) {
-    Fatal("Cannot register an attached volume exit pair with a null physical "
-          "volume.");
+void GateVActor::AddAttachedPhysicalVolume(G4VPhysicalVolume *attachedVolume) {
+  if (attachedVolume == nullptr) {
+    Fatal("Cannot register a null attached physical volume.");
   }
-  const std::pair<const G4VPhysicalVolume *, const G4VPhysicalVolume *> pair(
-      attachedVolume, motherVolume);
-  auto &exitPairs = fThreadLocalExitPairsData.Get().attachedToVolumeExitPairs;
-  for (const auto &existingPair : exitPairs) {
-    if (existingPair == pair)
-      return;
-  }
-  exitPairs.push_back(pair);
+  auto &pvs = fThreadLocalAttachedData.Get().attachedPhysicalVolumes;
+  if (std::find(pvs.begin(), pvs.end(), attachedVolume) == pvs.end())
+    pvs.push_back(attachedVolume);
+}
+
+void GateVActor::SetAttachedToWorldFlag(bool b) {
+  fThreadLocalAttachedData.Get().attachedToWorld = b;
 }
 
 void GateVActor::InitializeUserInfo(py::dict &user_info) {
@@ -193,6 +194,9 @@ G4bool GateVActor::ProcessHits(G4Step *step, G4TouchableHistory *) {
 
     => so we decide to simplify and remove "touchable" in the following.
    */
+  // Must be done for every step, even the ones rejected by the filter
+  if (fTrackAttachedVolumeCrossing)
+    UpdateAttachedVolumeCrossing(step);
   if (fFilter != nullptr) {
     if (!fFilter->Accept(step))
       return true;
@@ -246,6 +250,28 @@ bool GateVActor::IsStepEnteringVolume(
   return volumes.count(vol) > 0;
 }
 
+// True if the touchable 'other' is inside the same copy of the volume found
+// at depth 'depth' of the touchable 't': same physical volumes and same
+// copy/replica numbers from the world down to this volume.
+static bool IsInSameVolumeCopy(const G4VTouchable *t, const int depth,
+                               const G4VTouchable *other) {
+  if (other == nullptr || other->GetVolume() == nullptr)
+    return false;
+  // level of the volume counted from the world (world = 0)
+  const int level = t->GetHistoryDepth() - depth;
+  const int otherDepth = other->GetHistoryDepth() - level;
+  if (otherDepth < 0)
+    return false;
+  for (int k = 0; k <= level; k++) {
+    if (t->GetVolume(depth + k) != other->GetVolume(otherDepth + k))
+      return false;
+    if (t->GetReplicaNumber(depth + k) !=
+        other->GetReplicaNumber(otherDepth + k))
+      return false;
+  }
+  return true;
+}
+
 bool GateVActor::IsStepExitingAttachedVolume(const G4Step *step) const {
   // If the post step is world boundary: exiting
   if (step->GetPostStepPoint()->GetStepStatus() == fWorldBoundary)
@@ -255,25 +281,60 @@ bool GateVActor::IsStepExitingAttachedVolume(const G4Step *step) const {
   if (step->GetPostStepPoint()->GetStepStatus() != fGeomBoundary)
     return false;
 
-  // step->IsLastStepInVolume() cannot be used here, because we don't know if
-  // the volume we are exiting is the fAttachedToVolume. When daughters
-  // boundaries overlap fAttachedToVolume boundaries, post step gives the
-  // daughter.
+  // step->IsLastStepInVolume() and a comparison of the pre/post physical
+  // volumes cannot be used here: the pre step volume is often a daughter of
+  // the attached volume (e.g. a voxel of an image), and the post step volume
+  // may be a sibling or any other volume. We therefore check, for each
+  // attached volume found in the pre step touchable history, that the post
+  // step is no longer inside this same copy of the volume.
+  const auto &l = fThreadLocalAttachedData.Get();
+  if (l.attachedPhysicalVolumes.empty()) {
+    // Attached to the world only: exiting is the world boundary (see above)
+    if (l.attachedToWorld)
+      return false;
+    Fatal("Cannot use IsStepExitingAttachedVolume because no attached "
+          "physical volumes were configured.");
+  }
 
-  const auto *preVol = step->GetPreStepPoint()->GetTouchable()->GetVolume();
-  const auto *postVol = step->GetPostStepPoint()->GetTouchable()->GetVolume();
-  const auto &exitPairs =
-      fThreadLocalExitPairsData.Get().attachedToVolumeExitPairs;
-
-  // Runtime-resolved physical-volume pairs are the robust path, notably for
-  // repeated volumes whose physical names are auto-generated.
-  for (const auto &exitPair : exitPairs) {
-    if (exitPair.first == preVol && exitPair.second == postVol)
+  const auto *preT = step->GetPreStepPoint()->GetTouchable();
+  const auto *postT = step->GetPostStepPoint()->GetTouchable();
+  const auto &pvs = l.attachedPhysicalVolumes;
+  for (int d = 0; d <= preT->GetHistoryDepth(); d++) {
+    const auto *pv = preT->GetVolume(d);
+    if (std::find(pvs.begin(), pvs.end(), pv) == pvs.end())
+      continue;
+    if (!IsInSameVolumeCopy(preT, d, postT))
       return true;
   }
-  if (exitPairs.empty()) {
-    Fatal("Cannot use IsStepExitingAttachedVolume because no attached volume "
-          "exit pairs were configured.");
-  }
   return false;
+}
+
+void GateVActor::UpdateAttachedVolumeCrossing(const G4Step *step) const {
+  auto &l = fThreadLocalAttachedData.Get();
+  // A new track has not been seen inside the volume yet
+  const auto *event = G4RunManager::GetRunManager()->GetCurrentEvent();
+  const G4int eventID = event != nullptr ? event->GetEventID() : -1;
+  const G4int trackID = step->GetTrack()->GetTrackID();
+  if (eventID != l.eventID || trackID != l.trackID) {
+    l.eventID = eventID;
+    l.trackID = trackID;
+    l.insideAttachedVolume = false;
+  }
+  // Entering: the pre step is on a boundary and the track was not inside the
+  // attached volume. A boundary between two parts of the volume (voxels,
+  // daughters) is not entering: the track was already inside. A track created
+  // inside the volume does not start on a boundary.
+  l.entering = step->GetPreStepPoint()->GetStepStatus() == fGeomBoundary &&
+               !l.insideAttachedVolume;
+  // Exiting: the post step is no longer in the attached volume
+  l.exiting = IsStepExitingAttachedVolume(step);
+  l.insideAttachedVolume = !l.exiting;
+}
+
+bool GateVActor::IsCurrentStepEnteringAttachedVolume() const {
+  return fThreadLocalAttachedData.Get().entering;
+}
+
+bool GateVActor::IsCurrentStepExitingAttachedVolume() const {
+  return fThreadLocalAttachedData.Get().exiting;
 }

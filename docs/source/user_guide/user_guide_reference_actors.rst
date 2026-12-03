@@ -48,6 +48,11 @@ The SimulationStatisticsActor actor is a very basic tool that allows counting th
 
 In addition, if the flag `track_types_flag` is enabled, the actor will save a dictionary structure with all types of particles that have been created during the simulation, which is available as `stats.counts.track_types`. The start and end time of the whole simulation are  available and speeds are estimated (primary per sec, track per sec, and step per sec).
 
+- ``duration`` is the computing time of the event loop, and ``init`` the time before the first event. When statistics are merged, e.g. the outputs of several jobs, both are summed: they are then the total computing time of all jobs, and the speeds are those of one job.
+- ``jobs`` is the number of simulations (jobs) merged in the statistics (1 for a simulation that is not split).
+- ``timespan`` is the wall-clock time from ``start_time`` to ``stop_time`` (known to the second). For merged outputs, it goes from the first start to the last stop, so for jobs run in parallel it is much shorter than ``duration``. ``pps_timespan`` is the number of primaries per second of ``timespan``: for jobs run in parallel, the speed of the whole campaign (``pps`` is the speed of one job).
+- ``sim_start_time`` and ``sim_stop_time`` are the simulated time covered (the run timing intervals); the statistics of each run contain the simulated time of that run.
+
 
 Reference
 ~~~~~~~~~
@@ -311,7 +316,7 @@ FluenceActor
 Description
 ~~~~~~~~~~~
 
-This actor scores the particle fluence on a voxel grid, essentially by counting the number of particles passing through each voxel. When a particle enters a voxel, it records either the counts or the kinetic energy of the incoming particle. If a particle is created within a voxel of the geometry to which the Fluence Actor is attached, this particle is not counted as part of the incoming flux for that voxel. A basic example of its usage is provided below:
+This actor scores the particle fluence on a voxel grid. It counts the particles entering the volume to which it is attached, in the voxel of the grid where they enter: it records either the counts or the kinetic energy of the incoming particle. It is mostly used with a thin volume (a plane), to score the fluence through this plane. A particle created inside the attached volume is not counted. A boundary between two parts of the attached volume (voxels of an ImageVolume, daughter volumes) is not an entry, as for the "entering" option of the PhaseSpaceActor (Figure 1). A basic example of its usage is provided below:
 
 .. code-block:: python
 
@@ -510,6 +515,28 @@ Here is a classical way to use the TLEDoseActor:
 Refer to the ``test081_tle_*`` tests in ``opengate/tests/src/actors`` for
 more details.
 
+The TLE deposit of a photon step is split among all the dose voxels crossed by
+the step, in proportion to the length of the step in each voxel
+(``split_step_in_voxels = True``, the default). It is exact for a photon step
+(the energy, the attenuation coefficient and the density are the same along
+the step) and the total deposited energy does not change; ``hit_type`` is not
+used for these steps. The steps can be longer than the dose voxels when the
+dose grid is finer than the image voxels, or not aligned with them, and with
+the regular navigation of the image volumes (see
+:ref:`image-volume-voxel-navigation`), where one step crosses all the
+consecutive voxels of the same material. With
+
+.. code:: python
+
+   tle_dose_actor.split_step_in_voxels = False
+
+the whole deposit of a step goes to one voxel, chosen with ``hit_type``
+(``"random"``: a random point of the step). It is unbiased but adds variance
+when the steps are long, and ``"middle"``, ``"pre"`` or ``"post"`` are then
+biased. With the split, the dose with the regular navigation is the same as
+with the nested navigation, with fewer steps
+(test157). Only the TLE photon steps are split, not the other particles.
+
 .. seealso::
 
    For an application combining ``TLEDoseActor`` with particle splitting for fast internal dosimetry and dose rate calculation, see :ref:`dose_rate_vrt_label`.
@@ -573,12 +600,17 @@ By default, the PhaseSpaceActor stores information about particles entering the 
 
 If ``steps_to_store`` includes ``"exiting"`` and ``attached_to`` contains multiple volumes, the actor resolves the exit condition independently for each attached physical volume. This allows repeated volumes and attached volumes with different mothers to be handled consistently.
 
-The option “first” stores the particle information when it enters the volume to which the actor is attached for the first time. The variables to be used are the PrePosition, PreDirection, etc.
+The option “first” stores the first step of each particle in the volume to which the actor is attached: when it enters the volume for the first time, or when it is created inside the volume. The variables to be used are the PrePosition, PreDirection, etc.
 
-The option “entering” stores the particle information whenever it is at the boundary between the surrounding environment (world, another volume) and the volume to which the actor is attached. The variables to be used are the PrePosition, PreDirection, etc.
-For example: if a particle enters the volume only once, its information is stored only once; the option entering is equal to the option first. If a particle passes through a volume, performs n scattering outside of it, and re-enters the volume, its entry information will be stored n times. If a particle interacts with the volume interfaces without exiting the volume (e.g., the reflection of optical photons), the actor will store all instances when the particle is at the boundary (all reflections are stored).
+The option “entering” stores the particle information whenever it enters the volume to which the actor is attached, from the surrounding environment (world, another volume). The variables to be used are the PrePosition, PreDirection, etc. A boundary between two parts of the attached volume (e.g. two voxels of an ImageVolume, or a daughter volume) is not an entry, and a particle created inside the volume does not enter it. If a particle enters the volume only once, its information is stored only once: the option entering is then equal to the option first, for this particle. If a particle leaves the volume and comes back, each entry is stored. For optical photons, a reflection on the surface of the volume counts as an exit followed by an entry: all reflections are stored. The steps rejected by the filter of the actor are not stored, but they are still used to know if the particle is inside the volume.
 
-The option “exiting” stores the particle information whenever, starting from within the volume, it is at the boundary between the volume to which the actor is attached and the surrounding environment (world, another volume). The variables to be used are the PostPosition, PostDirection, etc.
+The option “exiting” stores the particle information whenever, starting from within the volume, it is at the boundary between the volume to which the actor is attached and the surrounding environment (world, another volume). The variables to be used are the PostPosition, PostDirection, etc. A particle exits the volume when the post-step point is no longer inside this copy of the volume, also when it leaves from a daughter volume (e.g. a voxel of an ImageVolume, with regular or nested navigation) or goes directly into a neighbouring volume. If the actor is attached to the world, "exiting" means leaving the world (world boundary).
+
+.. image:: ../figures/phsp_steps_to_store.png
+   :target: ../_images/phsp_steps_to_store.png
+   :alt: Steps stored by the PhaseSpaceActor (click to enlarge)
+
+**Figure 1.** Steps stored by the PhaseSpaceActor with ``steps_to_store`` = "entering", "exiting" and "first", in seven cases (a–g). A boundary between two parts of the attached volume (voxels in c, a daughter in d) is neither an entry nor an exit. Click on the figure to enlarge it.
 
 The option “all” stores the particle information for every step in the volume, including secondary particles generated in the volume. If you want to track all steps for both primary and secondary particles, use this option.
 
@@ -612,6 +644,8 @@ In this example, the actor is attached to (attached_to option) several volumes (
    import opengate_core as gate_core
    am = gate_core.GateDigiAttributeManager.GetInstance()
    print(am.GetAvailableDigiAttributeNames())
+
+By default, a hit is created only for the steps with a non-zero energy deposit (``TotalEnergyDeposit > 0``); with ``hc.keep_zero_edep = True``, all the steps are recorded. Some hits have ``ProcessDefinedStep = Transportation``: the step was limited by a volume boundary (for example when an electron leaves the crystal, or goes from one pixel to the next one), and the energy deposit is the energy lost by the charged particle along this step (continuous ionisation). These are real energy deposits and they are kept. Some of them can be extremely small (e.g. 1e-20 keV, numerical residuals of very short steps at the boundary); they have no effect once the hits are summed into singles (DigitizerAdderActor). If needed, they can be removed during the analysis with a threshold on ``TotalEnergyDeposit`` (a cut on the process would also remove real deposits).
 
 .. warning:: KineticEnergy, Position and Direction are available for PreStep and for PostStep, and there is a “default” version corresponding to the legacy Gate (9.X).
 
@@ -750,9 +784,21 @@ This actor groups the hits per different volumes according to the option `group_
   - The time (`GlobalTime`) is the time of the earliest hit.
 
 - **EnergyWinnerPosition**:
-  - The final energy (`TotalEnergyDeposit`) is the energy of the hit with the largest deposited energy.
+  - The final energy (`TotalEnergyDeposit`) is the sum of all deposited energy.
   - The position (`PostPosition`) is the position of the hit with the largest deposited energy.
   - The time (`GlobalTime`) is the time of the earliest hit.
+
+All the other attributes of the single are copied from one of its hits: the hit with the largest deposited energy for `EnergyWinnerPosition`, the last stored hit for `EnergyWeightedCentroidPosition`. The option `attribute_policies` selects another hit for some attributes:
+
+- `max`, `min`: the hit with the largest or smallest value of this attribute (numeric attributes only)
+- `first`, `last`: the earliest or latest hit (`GlobalTime`)
+- `energy_winner`: the hit with the largest deposited energy
+
+.. code-block:: python
+
+   # number of Compton in the phantom: value when the photon first reaches the crystal
+   # number of Compton in the head: largest value among the hits
+   sc.attribute_policies = {"n_compt_phantom": "first", "n_compt_head": "max"}
 
 .. code-block:: python
 
@@ -794,6 +840,64 @@ Reference
 .. autoclass:: opengate.actors.digitizers.DigitizerReadoutActor
 
 
+DigitizerChargeInductionActor
+----------------------------
+
+Description
+~~~~~~~~~~~
+
+Charge induction and readout by pixel, for a semiconductor crystal with a pixelated anode (e.g. CZT, CdTe). The input is a hits collection; the output has one digi per (event, crystal, pixel). One event can therefore give several digi (several pixels above the threshold).
+
+The crystal is the volume the actor is attached to (a box). The pixel grid lies in its local XY plane. Two ways to define it:
+
+- monolithic crystal: :attr:`number_of_pixels` x :attr:`pixel_size`, centred on the origin of the crystal. The pixel of a hit is computed from its local position. The crystal can be a single box (faster, and production cuts can be set on it). This is the recommended model of a real CZT detector (one crystal, pixelated electrodes).
+- pixelated crystal: :attr:`pixel_volume` is a repeated volume, daughter of the crystal (a ``RepeatParametrisedVolume``, the volume it repeats, or a volume with several translations). The grid (pitch, number of pixels, centre) is read from the positions of the copies, which must form a full regular grid. The pixel of a hit is the copy number of the pixel volume it is in (exact, also for steps that end on the face between two pixels); hits that are not in a pixel volume are ignored.
+
+With the same parameters, both give the same results within the statistics (the extra volume boundaries only change the tracking slightly, see study 022j of the Veriton model).
+
+For each hit of energy :math:`E` at depth :math:`z` (distance to the cathode, see :attr:`cathode_side`), and for the pixel of the hit and, with ``neighbours = 1``, the 8 pixels around it:
+
+.. math::
+
+   S_{pixel} \mathrel{+}= E \, \eta(z, \Delta x, \Delta y)
+
+where :math:`(\Delta x, \Delta y)` is the position of the hit relative to the centre of the pixel and :math:`\eta` is one of two 3D tables, ``eta_own`` (the pixel of the hit) or ``eta_neighbour`` (the other pixels, can be negative), read with trilinear interpolation. Two tables are needed because the weighting potential jumps at the edge of a pad on the anode plane. The signal is then multiplied by :attr:`gain`; signals below :attr:`signal_threshold` (and negative signals) are dropped.
+
+The pads can be smaller than the pitch (:attr:`pad_size`, gaps between the pads): the weighting potential is computed for the smaller pads; the electrons are still collected by the pad of the pixel they drift in (the field steers them to the pad), so no charge is lost in the gaps.
+
+By default the tables are computed at the start of the simulation (about 1.5 s, cached and shared by actors with the same parameters) from the weighting potential of one pad (Shockley-Ramo), the mean drift paths of the electrons (:attr:`electron_mean_path`, infinite: no trapping) and of the holes (:attr:`hole_mean_path`, 0: the holes do not move), and the sigma of a Gaussian charge cloud (:attr:`charge_cloud_sigma`). The charge cloud term is separable and is given to the actor as three fine 1D tables (share of the cloud on the pad along x and y, share of the electrons that reach the anode along z): the actor adds ``(cloud_x(dx) cloud_y(dy) - own) cloud_z(z)`` to the interpolated value (``own``: 1 for the pixel of the hit, 0 for the neighbours), since the 3D grid cannot resolve the edge of the pad for a cloud of ~0.1 mm. With the default values, ``eta_own = 1 - phi`` and ``eta_neighbour = -phi`` (``phi``: weighting potential of the pixel at the hit position). See :mod:`opengate.actors.chargeinduction`. The tables can also be given by the user (:attr:`tables`: a dict or a ``.npz`` file with the keys ``z``, ``x``, ``y``, ``eta_own``, ``eta_neighbour``). With ``tables = "unit"`` and ``neighbours = 0``, the actor is a plain readout by pixel (sum of the deposits per pixel).
+
+Output attributes: ``TotalEnergyDeposit`` (the signal), ``PostPosition`` (centre of the pixel, global), ``PostPositionLocal`` (centre of the pixel, local, z = 0), ``PixelIndexX``, ``PixelIndexY``, ``GlobalTime`` (earliest time of the hits contributing to the pixel). The option :attr:`attribute_policies` works as for the :class:`~.opengate.actors.digitizers.DigitizerAdderActor` (``max``, ``min``, ``first``, ``last``, ``energy_winner``; here ``energy_winner`` is the hit with the largest contribution to the signal of the pixel). All other attributes are copied from the hit with the largest contribution to the pixel.
+
+.. code-block:: python
+
+   hc = sim.add_actor("DigitizerHitsCollectionActor", "Hits")
+   hc.attached_to = crystal
+   hc.attributes = ["PostPosition", "TotalEnergyDeposit", "PreStepUniqueVolumeID",
+                    "GlobalTime", "EventID"]
+
+   pix = sim.add_actor("DigitizerChargeInductionActor", "Pixels")
+   pix.attached_to = crystal
+   pix.input_digi_collection = hc.name
+   pix.pixel_size = [2.46 * mm, 2.46 * mm]
+   pix.number_of_pixels = [128, 16]
+   pix.cathode_side = "+z"
+   pix.neighbours = 1
+   pix.electron_mean_path = 60 * mm
+   pix.hole_mean_path = 1.17 * mm
+   pix.charge_cloud_sigma = 0.116 * mm
+   pix.gain = 1.084
+   pix.signal_threshold = 1 * keV
+   # then DigitizerBlurringActor, DigitizerEnergyWindowsActor, DigitizerProjectionActor
+
+Examples are available in test 150.
+
+Reference
+~~~~~~~~~
+
+.. autoclass:: opengate.actors.digitizers.DigitizerChargeInductionActor
+
+
 DigitizerBlurringActor
 ----------------------
 
@@ -829,20 +933,33 @@ DigitizerSpatialBlurringActor
 Description
 ~~~~~~~~~~~
 
-   The blurring operation may cause points to fall outside the volume. If you want to forbud this, use the `keep_in_solid_limits` option. This will push the hits back to the closest edge of the crystal. Alternatively the `use_truncated_Gaussian` option can be used with `keep_in_solid_limits` to recreate a more realistic scenario. This option changes the common Gaussian distribution to a new truncated Gaussian that preserves the standard deviation of the distribution within the crystal. This variation is paramount when using big crystals with spatial resolution, since it is the only way to preserve the original standard deviation of the reconstructed distribution. This is useful for monolithic crystals,  but should not be used for pixelated crystals.
+The :class:`~.opengate.actors.digitizers.DigitizerSpatialBlurringActor` blurs a position attribute (usually ``PostPosition``) with a Gaussian, independently along the three axes, to model the spatial resolution of the detector. The resolution is given as a standard deviation (``blur_sigma``) or a FWHM (``blur_fwhm``), one value or one per axis.
 
 .. code-block:: python
 
-   bc = sim.add_actor("DigitizerSpatialBlurringActor", f"Singles_{crystal.name}_SpatialBlurring")
-   bc.attached_to = hc.attached_to
-   bc.output_filename = hc.output_filename
+   bc = sim.add_actor("DigitizerSpatialBlurringActor", "Singles_blur")
+   bc.attached_to = crystal
    bc.input_digi_collection = sc.name
-   bc.keep_in_solid_limits = True
-   bc.use_truncated_Gaussian = True
    bc.blur_attribute = "PostPosition"
-   bc.blur_fwhm = [5*mm, 5*mm, 5*mm]
+   bc.blur_fwhm = [5 * mm, 5 * mm, 5 * mm]
+   bc.edge_policy = "truncated"  # default
+   bc.output_filename = "singles.root"
 
+**Limits volume.** The blurring is done in the coordinate system of the *limits volume*, and its bounding box defines the limits used by ``edge_policy``. By default, it is the volume the actor is attached to: for a crystal block made of pixels, the limits are those of the block, so the blurred position can move from one pixel to another. Set ``limits_volume`` to a volume inside it (e.g. the pixel) to keep the blurred position in the volume where the digi is. When the volume is repeated (several heads, several blocks), the copy that contains the digi is used.
 
+**Edge policy.** Near the limits, part of the Gaussian falls outside the volume. The ``edge_policy`` option defines what happens:
+
+- ``"none"``: plain Gaussian, the blurred position may be outside the volume.
+- ``"clamp"``: the positions outside are moved onto the boundary. This creates a peak of events exactly on the edges.
+- ``"truncated"`` (default): truncated Gaussian. The Gaussian keeps the requested sigma, and the positions are drawn again until they are inside the limits. Near an edge, the blurred positions are therefore closer to the true position (the rms distance is *smaller* than sigma), and their mean is pushed inward. The model is: "same resolution everywhere, and no position outside the detector".
+- ``"truncated_std"``: truncated Gaussian whose width is increased near the edges, so that the rms distance between the blurred and the true positions stays equal to sigma (when this is possible: the positions cannot be further than the volume allows). The model is: "the position error is the nominal resolution everywhere"; it corresponds to a resolution that degrades near the edges.
+
+Far from the edges (more than ~2 sigma), all the policies give the same result. The figure shows the distribution of the blurred position, for a true position (orange) at 3, 1 and 0.3 sigma from an edge, with the rms distance to the true position. The choice matters little when sigma is small compared to the crystal (e.g. a SPECT camera: only a few mm at the border), but a lot for small pixels, where all the positions are close to an edge.
+
+.. image:: ../figures/spatial_blurring_edge_policies.png
+   :width: 700
+
+The former options ``keep_in_solid_limits`` and ``use_truncated_Gaussian`` are still accepted: ``keep_in_solid_limits=True`` (with ``use_truncated_Gaussian=False``) is ``"clamp"``, both ``False`` is ``"none"``, and ``use_truncated_Gaussian=True`` is ``"truncated_std"``. They cannot be used together with ``edge_policy``.
 
 Reference
 ~~~~~~~~~
@@ -908,6 +1025,25 @@ The :class:`~.opengate.actors.digitizers.DigitizerProjectionActor` generates 2D 
    proj.size = [128, 128]  # Image size in pixels (128x128)
    proj.origin_as_image_center = False  # Origin is not at image center
    proj.output_filename = 'projection.mhd'
+
+By default, the projection plane is the XY plane of the attached volume (the
+positions are projected along its Z axis, i.e. the thickness of the detector is
+expected along Z). For another plane, set ``detector_orientation_matrix``: it is the
+rotation of the projection image with respect to the attached volume. With a
+rotation R, the image axes are R·x and R·y, and the projection is along R·z. For
+example, for a detector whose thickness is along X:
+
+.. code-block:: python
+
+   from scipy.spatial.transform import Rotation
+
+   # image axes: -Z and Y of the volume, projection along X
+   proj.detector_orientation_matrix = Rotation.from_euler(
+       "y", 90, degrees=True
+   ).as_matrix()
+
+The written image does not store this rotation (its direction is the identity).
+See test148, and the SPECT models in ``opengate.contrib.spect`` for other examples.
 
 Refer to test028 for SPECT examples.
 

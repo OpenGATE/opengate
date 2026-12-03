@@ -82,9 +82,10 @@ void init_GateVActor(py::module &m) {
       .def("HasAction", &GateVActor::HasAction)
       .def("SetMotherAttachedToVolumeName",
            &GateVActor::SetMotherAttachedToVolumeName)
-      .def("ClearAttachedVolumeExitPairs",
-           &GateVActor::ClearAttachedVolumeExitPairs)
-      .def("AddAttachedVolumeExitPair", &GateVActor::AddAttachedVolumeExitPair)
+      .def("ClearAttachedPhysicalVolumes",
+           &GateVActor::ClearAttachedPhysicalVolumes)
+      .def("AddAttachedPhysicalVolume", &GateVActor::AddAttachedPhysicalVolume)
+      .def("SetAttachedToWorldFlag", &GateVActor::SetAttachedToWorldFlag)
       .def("StartSimulationAction", &GateVActor::StartSimulationAction)
       .def("EndSimulationAction", &GateVActor::EndSimulationAction)
       .def("BeginOfRunAction", &GateVActor::BeginOfRunAction)

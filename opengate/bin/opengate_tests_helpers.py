@@ -52,6 +52,7 @@ def get_ignored_tests():
         "test094a_spect_simu_prim",  # to compute the reference data
         "test094b_spect_simu_scatter",  # to compute the reference data
         "test094c_build_sinogram",  # to compute the reference data
+        "test158",  # advanced test (dose rate validation), long, data apart
     ]
 
 
@@ -74,7 +75,7 @@ def is_torch_available():
 def get_required_g4_version(tests_dir: Path, rel_fpath=".github/workflows/main.yml"):
     fpath = tests_dir.parents[2] / rel_fpath
     if not fpath.exists():
-        return "v11.4.2"  # Safe fallback
+        return "v11.4.3"  # Safe fallback
     with open(fpath) as f:
         githubworfklow = yaml.safe_load(f)
     g4 = githubworfklow["jobs"]["build_wheel"]["env"]["GEANT4_VERSION"]
@@ -120,7 +121,7 @@ def check_environment(g4_version_cli, path_tests_src):
         try:
             g4_version_cli = get_required_g4_version(path_tests_src)
         except Exception:
-            g4_version_cli = "v11.4.2"
+            g4_version_cli = "v11.4.3"
     if not check_g4_version(g4_version_cli):
         warning(f'The geant4 version "{g4_version_cli}" is not the expected version.')
     return True
@@ -171,9 +172,6 @@ def get_available_tests(all_file_paths):
         ):
             reason_to_ignore = "Torch not avail"
             eval_this_file = False
-        if os.name == "nt" and "_mt" in filename:
-            eval_this_file = False
-            reason_to_ignore = "mt & nt"
 
         if eval_this_file:
             files_to_run.append(filename)
@@ -233,7 +231,8 @@ def select_tests_by_explicit_paths(files_to_run, requested_tests, path_tests_src
     """
 
     path_tests_src = Path(path_tests_src).resolve()
-    available = set(files_to_run)
+    # compare with '/' separators (discover_all_tests() uses '\' on Windows)
+    available = {Path(f).as_posix(): f for f in files_to_run}
     selected = []
     missing = []
     outside = []
@@ -259,8 +258,8 @@ def select_tests_by_explicit_paths(files_to_run, requested_tests, path_tests_src
         if normalized not in available:
             missing.append(normalized)
             continue
-        if normalized not in selected:
-            selected.append(normalized)
+        if available[normalized] not in selected:
+            selected.append(available[normalized])
 
     if outside:
         fatal(
@@ -311,6 +310,35 @@ def analyze_scripts(file_dir, files):
             args.get("dependency") if args is not None else None
         )
     return files_dependence_on
+
+
+# Tests that start child simulation jobs (job splitting, merging, controllers).
+# They are recognised by their file name.
+jobs_tests_pattern = re.compile(r"_jobs_|_split_run_")
+max_parallel_jobs_tests = 2
+
+
+def select_jobs_tests(files, files_with_dependency, path_tests_src):
+    # a test needed by another one must stay in the first round
+    needed = {
+        os.path.basename(v)
+        for v in analyze_scripts(path_tests_src, files_with_dependency).values()
+        if v
+    }
+    return [
+        f
+        for f in files
+        if jobs_tests_pattern.search(os.path.basename(f))
+        and os.path.basename(f) not in needed
+    ]
+
+
+def number_of_processes_for_jobs_tests(processes_run, num_processes):
+    if processes_run in ["legacy", "sp"]:
+        return num_processes
+    if num_processes == "all":
+        return max_parallel_jobs_tests
+    return min(max_parallel_jobs_tests, max(1, int(float(num_processes))))
 
 
 def resolve_dependencies(files_to_run, path_tests_src):

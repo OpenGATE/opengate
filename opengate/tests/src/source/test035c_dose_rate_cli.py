@@ -9,7 +9,10 @@ from click.testing import CliRunner
 from opengate.bin.dose_rate import go
 from opengate.tests import utility
 
-if __name__ == "__main__":
+
+# Test 3 merges the outputs of test035b: the dependency makes the test runner
+# start this test only after test035b has finished (otherwise they may run in parallel)
+def main(dependency="test035b_dose_rate_vrt.py"):
     paths = utility.get_default_test_paths(__file__, "", output_folder="test035c")
     dr_data = paths.data / "dose_rate_data"
 
@@ -94,8 +97,6 @@ if __name__ == "__main__":
         tmp = pathlib.Path(tmpdir)
         cfg = {
             "ct_image": str(dr_data / "29_CT_5mm_crop.mhd"),
-            "table_mat": str(dr_data / "Schneider2000MaterialsTable.txt"),
-            "table_density": str(dr_data / "Schneider2000DensitiesTable.txt"),
             "activity_image": str(dr_data / "activity_test_crop_4mm.mhd"),
             "density_tolerance_gcm3": 0.2,
             "verbose": False,
@@ -129,3 +130,7 @@ if __name__ == "__main__":
             print(f"  Simulation produced: {[f.name for f in out_sim.glob('*.mhd')]}")
 
     utility.test_ok(is_ok)
+
+
+if __name__ == "__main__":
+    main()

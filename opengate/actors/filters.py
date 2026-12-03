@@ -383,8 +383,31 @@ class AttributeComparisonFilter(FilterBase):
     def __new__(cls, *args, **kwargs):
         # If the user is calling the factory, choose the correct subclass
         if cls is AttributeComparisonFilter:
+            att = kwargs.get("attribute")
             val = kwargs.get("compare_value")
-            if isinstance(val, str):
+            # the subclass must match the type of the attribute (not the type
+            # of the value: F.KineticEnergy > 0 compares a double attribute
+            # with an int), so we use the type of the digi attribute if known
+            att_type = get_digi_attribute_type(att)
+            if att_type == "3":
+                fatal(
+                    f"The attribute '{att}' is a 3-vector, it cannot be used "
+                    f"directly in a filter: use one component, e.g. {att}_X, "
+                    f"{att}_Y or {att}_Z."
+                )
+            if att_type is not None and att_type not in _filter_class_by_type:
+                fatal(
+                    f"The attribute '{att}' (type '{att_type}') cannot be used "
+                    f"in a filter: only double, int and string attributes, or "
+                    f"one component of a 3-vector attribute (e.g. "
+                    f"PostPosition_X), are supported."
+                )
+            if att_type is not None:
+                cls = _filter_class_by_type[att_type]
+            elif get_vector_attribute_component(att) is not None:
+                cls = AttributeFilterVectorComponent
+            # unknown type (e.g. an auxiliary attribute): from the value
+            elif isinstance(val, str):
                 cls = AttributeFilterString
             elif isinstance(val, int):
                 cls = AttributeFilterInt
@@ -399,8 +422,44 @@ class AttributeComparisonFilter(FilterBase):
             fatal(f"The parameter 'attribute' is required for filter '{self.name}'.")
 
 
+def get_digi_attribute_type(attribute_name):
+    """
+    Type of a digi attribute ('D', 'I', 'S', '3', 'U'), or None if it is not a
+    digi attribute (e.g. an auxiliary attribute).
+    """
+    if not isinstance(attribute_name, str):
+        return None
+    dam = g4.GateDigiAttributeManager.GetInstance()
+    att = dam.GetDigiAttributeByName(attribute_name)
+    if att is None:
+        return None
+    return att.GetDigiAttributeType()
+
+
+def get_vector_attribute_component(attribute_name):
+    """
+    For a name such as 'PostPosition_X', the 3-vector digi attribute and the
+    index of the component: ('PostPosition', 0). None if the name is not one
+    component of a 3-vector digi attribute.
+    """
+    if not isinstance(attribute_name, str) or len(attribute_name) < 3:
+        return None
+    base, sep, axis = attribute_name.rpartition("_")
+    if sep == "" or axis not in _vector_component_index:
+        return None
+    if get_digi_attribute_type(base) != "3":
+        return None
+    return base, _vector_component_index[axis]
+
+
+_vector_component_index = {"X": 0, "Y": 1, "Z": 2}
+
+
 class AttributeFilterDouble(AttributeComparisonFilter, g4.GateAttributeFilterDouble):
     def __init__(self, *args, **kwargs):
+        val = kwargs.get("compare_value")
+        if isinstance(val, int) and not isinstance(val, bool):
+            kwargs["compare_value"] = float(val)
         AttributeComparisonFilter.__init__(self, *args, **kwargs)
 
     def __initcpp__(self):
@@ -412,6 +471,14 @@ class AttributeFilterDouble(AttributeComparisonFilter, g4.GateAttributeFilterDou
 
 class AttributeFilterInt(AttributeComparisonFilter, g4.GateAttributeFilterInt):
     def __init__(self, *args, **kwargs):
+        val = kwargs.get("compare_value")
+        if isinstance(val, float):
+            if not val.is_integer():
+                fatal(
+                    f"The attribute '{kwargs.get('attribute')}' is an integer, "
+                    f"it cannot be compared with {val} in a filter."
+                )
+            kwargs["compare_value"] = int(val)
         AttributeComparisonFilter.__init__(self, *args, **kwargs)
 
     def __initcpp__(self):
@@ -432,13 +499,98 @@ class AttributeFilterString(AttributeComparisonFilter, g4.GateAttributeFilterStr
         super().initialize()
 
 
-# Registry update
+class AttributeFilterVectorComponent(
+    AttributeComparisonFilter, g4.GateAttributeFilterVectorComponent
+):
+    """
+    Compare one component of a 3-vector attribute with a value, e.g.
+    F.PostPosition_X < 0 * mm (also _Y and _Z, and other 3-vector attributes
+    such as PrePosition or PreDirection).
+    """
+
+    def __init__(self, *args, **kwargs):
+        val = kwargs.get("compare_value")
+        if isinstance(val, int) and not isinstance(val, bool):
+            kwargs["compare_value"] = float(val)
+        AttributeComparisonFilter.__init__(self, *args, **kwargs)
+
+    def __initcpp__(self):
+        g4.GateAttributeFilterVectorComponent.__init__(self)
+
+    def resolve_and_validate_config(self, context=None):
+        super().resolve_and_validate_config(context=context)
+        if get_vector_attribute_component(self.attribute) is None:
+            fatal(
+                f"Error in the filter '{self.name}': '{self.attribute}' is not "
+                f"one component of a 3-vector attribute (e.g. PostPosition_X)."
+            )
+        if self.compare_operation not in ("lt", "le", "gt", "ge", "eq", "ne"):
+            fatal(
+                f"Error in the filter '{self.name}': the operation "
+                f"'{self.compare_operation}' cannot be used with '{self.attribute}'."
+            )
+
+    def initialize(self):
+        # the C++ side receives the 3-vector attribute and the component index
+        base, component = get_vector_attribute_component(self.attribute)
+        user_info = self.user_info.copy()
+        user_info["vector_attribute"] = base
+        user_info["component"] = component
+        self.InitializeUserInfo(user_info)
+
+
+# filter class for each type of digi attribute
+_filter_class_by_type = {
+    "D": AttributeFilterDouble,
+    "I": AttributeFilterInt,
+    "S": AttributeFilterString,
+}
+
+
+# Added filter: Python interface to the C++ GateCopyNumberFilter binding.
+class CopyNumberFilter(FilterBase, g4.GateCopyNumberFilter):
+    """Filter steps using the current volume's Geant4 copy number.
+
+    The copy number is read from the pre-step touchable at history depth 0.
+    A step is accepted when that number occurs in ``copy_numbers``. An empty
+    list disables copy-number filtering and therefore accepts every step.
+    """
+
+    copy_numbers: list
+
+    user_info_defaults = {
+        "copy_numbers": (
+            [],
+            {
+                "doc": (
+                    "Geant4 copy numbers accepted by this filter. "
+                    "An empty list accepts all copy numbers."
+                )
+            },
+        ),
+    }
+
+    def __init__(self, *args, **kwargs):
+        # Initialize OpenGATE's Python-side filter state first.
+        FilterBase.__init__(self, *args, **kwargs)
+        self.__initcpp__()
+
+    def __initcpp__(self):
+        # Construct the matching pybind11 C++ base. InitializeUserInfo later
+        # transfers copy_numbers to GateCopyNumberFilter.
+        g4.GateCopyNumberFilter.__init__(self)
+
+
+# Added registration: allow get_filter_class(), filter deserialization, and
+# manager-side lookup to resolve the "CopyNumberFilter" type name.
 filter_classes = {
     "UnscatteredPrimaryFilter": UnscatteredPrimaryFilter,
     "AttributeFilterDouble": AttributeFilterDouble,
     "AttributeFilterInt": AttributeFilterInt,
     "AttributeFilterString": AttributeFilterString,
+    "AttributeFilterVectorComponent": AttributeFilterVectorComponent,
     "BooleanFilter": BooleanFilter,
+    "CopyNumberFilter": CopyNumberFilter,
 }
 
 
@@ -486,3 +638,8 @@ process_cls(AttributeComparisonFilter)
 process_cls(AttributeFilterDouble)
 process_cls(AttributeFilterInt)
 process_cls(AttributeFilterString)
+process_cls(AttributeFilterVectorComponent)
+
+# Added class processing: install OpenGATE's generated properties and
+# serialization hooks for CopyNumberFilter.user_info_defaults.
+process_cls(CopyNumberFilter)

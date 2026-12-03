@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
-import os
 from scipy.spatial.transform import Rotation
 import opengate as gate
 from opengate.tests import utility
@@ -15,8 +14,6 @@ if __name__ == "__main__":
     sim.random_seed = "auto"
     sim.output_dir = paths.output
     sim.number_of_threads = 3
-    if os.name == "nt":
-        sim.number_of_threads = 1
     archive_filename = "simulation.json"
 
     # units
@@ -48,13 +45,13 @@ if __name__ == "__main__":
 
     # start simulation in another process
     sim.run(start_new_process=True)
-    sim.to_json_file(filename=archive_filename)
+    sim.to_json_file(directory=sim.output_dir, filename=archive_filename)
 
     # print results at the end
     print(stat)
     print(debug_source)
 
-    json_path = sim.get_root_path(archive_filename)
+    json_path = sim.output_dir / archive_filename
     print(f"Simulation json saved in {json_path}")
 
     # assertions to verify MT execution and output recovery

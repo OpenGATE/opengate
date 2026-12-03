@@ -1,5 +1,4 @@
 import numpy as np
-import pandas as pd
 import os
 from scipy.spatial.transform import Rotation
 from pathlib import Path
@@ -22,7 +21,7 @@ from ..base import process_cls
 from .actoroutput import (
     ActorOutputSingleImage,
     ActorOutputSingleMeanImage,
-    ActorOutputQuotientMeanImage,
+    ActorOutputQuotientImage,
     ActorOutputSingleImageWithVariance,
     UserInterfaceToActorOutputImage,
 )
@@ -753,6 +752,18 @@ class TLEDoseActor(DoseActor, g4.GateTLEDoseActor):
                 "allowed_values": ("EPDL", "NIST"),  # "simulated" does not work
             },
         ),
+        "split_step_in_voxels": (
+            True,
+            {
+                "doc": "If True (default), the TLE deposit of a photon step is split "
+                "among the dose voxels crossed by the step, in proportion to the "
+                "length in each voxel (exact, hit_type is not used for these steps). "
+                "If False, the whole deposit goes to one voxel, chosen with "
+                "hit_type: more variance when the steps are longer than the dose "
+                "voxels (dose grid finer than or not aligned with the image "
+                "voxels, voxel_navigation='regular').",
+            },
+        ),
     }
 
     def __initcpp__(self):
@@ -823,7 +834,7 @@ class LETActor(VoxelDepositActor, g4.GateLETActor):
 
     user_output_config = {
         "let": {
-            "actor_output_class": ActorOutputQuotientMeanImage,
+            "actor_output_class": ActorOutputQuotientImage,
             "interfaces": {
                 "numerator": {
                     "interface_class": UserInterfaceToActorOutputImage,
@@ -956,7 +967,7 @@ class BeamQualityActor(VoxelDepositActor, g4.GateBeamQualityActor):
     scored_quantity = "alpha"
     user_output_config = {
         f"{scored_quantity}_mix": {
-            "actor_output_class": ActorOutputQuotientMeanImage,
+            "actor_output_class": ActorOutputQuotientImage,
             "interfaces": {
                 f"{scored_quantity}_numerator": {
                     "interface_class": UserInterfaceToActorOutputImage,
@@ -980,7 +991,7 @@ class BeamQualityActor(VoxelDepositActor, g4.GateBeamQualityActor):
             },
         },
         "beta_mix": {
-            "actor_output_class": ActorOutputQuotientMeanImage,
+            "actor_output_class": ActorOutputQuotientImage,
             "interfaces": {
                 "beta_numerator": {
                     "interface_class": UserInterfaceToActorOutputImage,
@@ -1122,6 +1133,8 @@ class BeamQualityActor(VoxelDepositActor, g4.GateBeamQualityActor):
         return v_table, fragments
 
     def read_lookup_table_csv(self, table_path):
+        import pandas as pd
+
         dataset = pd.read_csv(table_path)
         particles = dataset["particle"].unique()
         fragments = []
@@ -1322,7 +1335,7 @@ class REActor(BeamQualityActor, g4.GateBeamQualityActor):
     scored_quantity = "RE"
     user_output_config = {
         f"{scored_quantity}_mix": {
-            "actor_output_class": ActorOutputQuotientMeanImage,
+            "actor_output_class": ActorOutputQuotientImage,
             "interfaces": {
                 f"{scored_quantity}_numerator": {
                     "interface_class": UserInterfaceToActorOutputImage,
@@ -1482,6 +1495,14 @@ class RBEActor(BeamQualityActor, g4.GateBeamQualityActor):
             self.compute_rbe_weighted_dose()
         VoxelDepositActor.EndSimulationAction(self)
 
+    def after_jobs_merge(self):
+        # The RBE (and RBE weighted dose) is not merged: it is computed from the
+        # merged alpha/beta mix and edep. The mMKM postprocessing of the alpha
+        # numerator is already done in each job, and it is linear in the
+        # numerator and denominator, so the merged one is correct.
+        if self.write_RBE_dose_image:
+            self.compute_rbe_weighted_dose()
+
     def _postprocess_alpha_numerator_mkm(self):
         beta_ref = self.cells_radiosensitivity[self.cell_type]["beta_ref"]
         alpha_mix_numerator_img = self.user_output.__getattr__(
@@ -1633,6 +1654,9 @@ class ProductionAndStoppingActor(VoxelDepositActor, g4.GateProductionAndStopping
             "production_stopping", run_index, self.cpp_value_image
         )
         self._update_output_coordinate_system("production_stopping", run_index)
+        self.user_output.production_stopping.set_number_of_samples(
+            run_index, self.NbOfEvent
+        )
 
         VoxelDepositActor.EndOfRunActionMasterThread(self, run_index)
         return 0
@@ -1865,10 +1889,6 @@ class FluenceActor(VoxelDepositActor, g4.GateFluenceActor):
     def __init__(self, *args, **kwargs):
         VoxelDepositActor.__init__(self, *args, **kwargs)
         self.__initcpp__()
-        self.actor = self.simulation.add_actor(
-            "DigiAttributeLastProcessDefinedStepInVolumeActor", self.name + "_processes"
-        )
-        self.actor.attached_to = self.simulation.world.name
         self.list_of_processes = ["compton", "rayleigh", "secondaries", "primaries"]
         self.list_of_output_counts = [
             self.user_output.compton_counts_with_uncertainty,
@@ -1934,6 +1954,29 @@ class FluenceActor(VoxelDepositActor, g4.GateFluenceActor):
                 "EndOfRunAction",
             }
         )
+
+    @property
+    def last_process_actor_name(self):
+        return f"{self.name}_processes"
+
+    def resolve_and_validate_config(self, context=None):
+        VoxelDepositActor.resolve_and_validate_config(self, context=context)
+        # The scoring by process needs the last process of each track, given by
+        # a helper actor. It is only added when needed (it is called at each
+        # step in the whole world), and only once: it is already there when the
+        # simulation is created again from a json file (jobs).
+        if self.score_by_process:
+            actors = self.simulation.actor_manager.actors
+            helper = actors.get(self.last_process_actor_name)
+            if helper is None:
+                helper = self.simulation.add_actor(
+                    "DigiAttributeLastProcessDefinedStepInVolumeActor",
+                    self.last_process_actor_name,
+                )
+                helper.attached_to = self.simulation.world.name
+                # its step action must come before the one of this actor
+                helper.priority = self.priority - 1
+                helper.resolve_and_validate_config(context=context)
 
     def initialize(self):
         VoxelDepositActor.initialize(self)

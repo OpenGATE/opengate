@@ -44,7 +44,7 @@ if __name__ == "__main__":
     number_of_angles = 7
     radius = 150 * mm
 
-    spectrum = get_spectrum("Lu177", "gamma")
+    spectrum = get_spectrum("Lu177", "gamma", "icrp107")
     source = sim.add_source("GenericSource", "src")
     source.attached_to = "world"
     source.particle = "gamma"

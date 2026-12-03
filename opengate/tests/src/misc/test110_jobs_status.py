@@ -3,8 +3,8 @@
 
 from click.testing import CliRunner
 import opengate as gate
-from opengate.bin.opengate_jobs_status import (
-    go as jobs_status_cli,
+from opengate.bin.opengate_jobs import (
+    status as jobs_status_cli,
     print_jobs_status_summary,
 )
 from opengate.geometry.materials import read_voxel_materials
@@ -153,7 +153,8 @@ def main():
     is_ok2 = is_ok2 and status_err2["summary_counts"]["missing_input_file"] == 1
     is_ok2 = is_ok2 and status_err2["summary_counts"]["missing_metadata"] == 1
 
-    result2 = runner.invoke(jobs_status_cli, [str(split_root_folder2), "-v"])
+    # (the input files are only checked with --check)
+    result2 = runner.invoke(jobs_status_cli, [str(split_root_folder2), "-v", "--check"])
     is_ok2 = is_ok2 and (result2.exit_code == 0)
     is_ok2 = is_ok2 and ("MISSING_INPUT_FILE" in result2.output)
     is_ok2 = is_ok2 and ("MISSING_METADATA" in result2.output)

@@ -1,8 +1,11 @@
+import importlib.metadata
 import math
 import multiprocessing
 import os
 import re
 import shutil
+import signal
+import socket
 import subprocess
 import sys
 import time
@@ -21,13 +24,16 @@ from .exception import (
     GateJobsBackendError,
     GateMergeError,
     GateSplitError,
+    GateUserError,
     fatal,
     warning,
 )
 from .runtiming import assert_run_timing
+from .utility import g4_units
 from .serialization import (
     dump_json,
     load_json,
+    load_json_with_retry,
     _apply_path_modifier_recursively,
     _collect_input_file_values_from_gate_object_dictionary,
     _find_metaimage_payload_files,
@@ -38,18 +44,45 @@ DEFAULT_SIMULATION_FILENAME = "simulation.json"
 DEFAULT_RESOLVED_SIMULATION_FILENAME = "simulation_resolved.json"
 DEFAULT_JOBS_BACKEND_OPTIONS_FILENAME = "jobs_backend_options.json"
 DEFAULT_SPLIT_POLICY = "split_in_time_total"
-DEFAULT_LOCAL_JOBS_BACKEND = "local_sequential"
+DEFAULT_LOCAL_JOBS_BACKEND = "local_pool"
+# "local" is the user-facing name of the local_pool backend
+JOBS_BACKEND_ALIASES = {"local": "local_pool"}
 
 JOBS_MANIFEST_FILENAME = "jobs_manifest.json"
 JOBS_BACKEND_STATUS_FILENAME = "jobs_backend_status.json"
 JOB_METADATA_FILENAME = "job_metadata.json"
 JOB_EXECUTION_STATUS_FILENAME = "job_execution_status.json"
+JOB_PROGRESS_FILENAME = "job_progress.json"
+# output (Python and Geant4) of a job run by a local backend
+JOB_LOG_FILENAME = "job.log"
+MERGED_FROM_FILENAME = "merged_from.json"
+# interval of the progress of a job (job_progress.json), wall clock, in
+# Geant4 units (as progress_hook_interval): short for the progress bar of the
+# local backends, longer on a cluster (shared file system, many jobs)
+JOB_PROGRESS_INTERVAL = 2.0 * g4_units.s
+JOB_PROGRESS_INTERVAL_CLUSTER = 60.0 * g4_units.s
+LOCAL_JOBS_BACKENDS = ("local_pool", "local_sequential")
+# a running job without news for more than this time (seconds) is 'lost': its
+# process is dead without reporting (time limit, memory, crash). Longer when
+# it does not simulate events (initialization, writing of the outputs).
+JOB_LOST_AFTER = 10 * 60
+JOB_LOST_AFTER_NO_EVENT = 60 * 60
 JOB_SIMULATION_FILENAME = DEFAULT_SIMULATION_FILENAME
 MASTER_SIMULATION_FILENAME = DEFAULT_SIMULATION_FILENAME
-JOB_EXECUTION_ALLOWED_STATUSES = ("running", "completed", "failed", "skipped")
+JOB_EXECUTION_ALLOWED_STATUSES = (
+    "submitted",
+    "running",
+    "completed",
+    "failed",
+    "skipped",
+    "interrupted",
+    "cancelled",
+)
+# command to cancel the jobs of a scheduler (ids given by the submit command)
+JOBS_CANCEL_BINARIES = {"slurm": "scancel", "pbs": "qdel", "htcondor": "condor_rm"}
 HTCONDOR_SUBMIT_FILENAME = "htcondor_jobs.submit"
 SLURM_SUBMIT_FILENAME = "slurm_jobs.sh"
-SLURM_JOB_FOLDERS_FILENAME = "slurm_job_folders.txt"
+PBS_SUBMIT_FILENAME = "pbs_jobs.sh"
 
 
 def _prepare_package_root(path, overwrite=False):
@@ -69,48 +102,92 @@ def package_simulation(
     path,
     simulation_file=DEFAULT_SIMULATION_FILENAME,
     resolved_simulation_file=None,
-    link_files=False,
+    copy_inputs=True,
     overwrite=False,
 ):
-    """Package a simulation under a structural root folder.
+    """Package a simulation in a campaign folder, to split it into jobs later
+    (opengate_jobs split / run / merge).
 
-    The package root contains the authored ``simulation.json`` plus archived
-    input files. Optionally, a second ``simulation_resolved.json`` snapshot can
-    be written to make the resolved configuration explicit on disk.
+    The folder contains ``simulation.json`` and, with ``copy_inputs=True``
+    (default), a copy of the input files: ``simulation.json`` points to these
+    copies and the folder can be moved (e.g. to a cluster). With
+    ``copy_inputs=False``, nothing is copied and ``simulation.json`` points to
+    the original input files: the folder must stay on the same machine.
+
+    The folder is the root of the simulation (``simulation_dir``): a relative
+    ``output_dir`` (the merged output) is relative to it. Optionally, a second
+    ``simulation_resolved.json`` snapshot can be written to make the resolved
+    configuration explicit on disk.
     """
 
     package_root = _prepare_package_root(path, overwrite=overwrite)
-    simulation_json_path = package_root / simulation_file
-
-    if simulation_json_path.exists() and overwrite is False:
-        fatal(
-            f"Refusing to overwrite existing simulation file '{simulation_json_path}'. "
-            "Set overwrite=True to replace it."
-        )
-
-    simulation.write_simulation_json(
-        directory=package_root,
-        filename=Path(simulation_file),
-    )
-    simulation.archive_input_files(
-        directory=package_root,
-        link_files=link_files,
-    )
-
-    resolved_simulation_path = None
+    filenames = [simulation_file]
     if resolved_simulation_file is not None:
-        resolved_simulation_path = package_root / resolved_simulation_file
-        if resolved_simulation_path.exists() and overwrite is False:
+        filenames.append(resolved_simulation_file)
+    for filename in filenames:
+        if (package_root / filename).exists() and overwrite is False:
             fatal(
-                f"Refusing to overwrite existing resolved simulation file "
-                f"'{resolved_simulation_path}'. Set overwrite=True to replace it."
+                f"Refusing to overwrite existing simulation file "
+                f"'{package_root / filename}'. Set overwrite=True to replace it."
             )
-        simulation.write_resolved_simulation_json(
-            directory=package_root,
-            filename=Path(resolved_simulation_file),
+
+    _write_campaign_simulation_json(
+        simulation,
+        simulation.to_dictionary(),
+        package_root,
+        simulation_file,
+        copy_inputs=copy_inputs,
+    )
+    if resolved_simulation_file is not None:
+        simulation.resolve_and_validate_config()
+        _write_campaign_simulation_json(
+            simulation,
+            simulation._get_resolved_simulation_dictionary(),
+            package_root,
+            resolved_simulation_file,
+            copy_inputs=copy_inputs,
         )
 
     return package_root
+
+
+def _write_campaign_simulation_json(
+    simulation,
+    simulation_dict,
+    campaign_dir,
+    filename,
+    copy_inputs=False,
+    keep_output_dir=False,
+):
+    """Write the simulation of a campaign folder: the folder is the root of the
+    simulation (simulation_dir "."), the input paths are relative to it, so the
+    folder can be moved (with copy_inputs, or when the inputs are moved with it).
+
+    copy_inputs: copy the input files in the folder and point to these copies.
+    keep_output_dir: the output folder stays the same folder as in the
+    simulation (relative to the campaign folder if inside, absolute otherwise);
+    by default, a relative output_dir becomes relative to the campaign folder.
+    """
+    campaign_dir = Path(campaign_dir).absolute()
+    source_dir = Path(simulation.simulation_dir).absolute()
+    if copy_inputs:
+        d, _ = _transfer_input_files_between_simulations(
+            simulation_dict, source_dir, simulation_dict, campaign_dir
+        )
+    else:
+        d = simulation._rewrite_input_paths_in_dict(
+            simulation_dict, campaign_dir, path_mode="relative"
+        )
+    user_info = d["user_info"]
+    user_info["simulation_dir"] = Path(".")
+    if keep_output_dir:
+        output_dir = (source_dir / Path(simulation.output_dir)).resolve()
+        if output_dir.is_relative_to(campaign_dir.resolve()):
+            output_dir = output_dir.relative_to(campaign_dir.resolve())
+        user_info["output_dir"] = output_dir
+    with open(campaign_dir / filename, "w") as f:
+        dump_json(d, f)
+    return campaign_dir / filename
 
 
 def _clone_simulation_from_dictionary(simulation_type, simulation_dict):
@@ -119,20 +196,6 @@ def _clone_simulation_from_dictionary(simulation_type, simulation_dict):
     cloned_simulation = simulation_type()
     cloned_simulation.from_dictionary(copy.deepcopy(simulation_dict))
     return cloned_simulation
-
-
-def _write_simulation_dictionary_json(
-    simulation, simulation_dict, directory, filename=DEFAULT_SIMULATION_FILENAME
-):
-    directory = simulation.get_root_path(directory, is_file_or_directory="d")
-    updated_dict = simulation._rewrite_input_paths_in_dict(
-        simulation_dict,
-        directory,
-        path_mode="relative",
-    )
-    with open(directory / filename, "w") as output_file:
-        dump_json(updated_dict, output_file)
-    return directory / filename
 
 
 def _load_packaged_simulation(simulation_folder, simulation_file):
@@ -171,9 +234,12 @@ def _prepare_campaign_dir(campaign_dir, overwrite_existing_job_folders=False):
     ) and overwrite_existing_job_folders is False:
         blocking_entries = [str(p.name) for p in existing_job_folders]
         blocking_entries.extend(str(p.name) for p in existing_jobs_sidecar_files)
-        fatal(
-            f"campaign_dir '{campaign_dir}' already contains split-job artifacts: "
-            f"{blocking_entries}. Set overwrite_existing_job_folders=True to replace them."
+        raise GateUserError(
+            f"The campaign folder already contains split jobs: {campaign_dir}\n"
+            f"({', '.join(blocking_entries)})\n"
+            f"Remove it, choose another campaign_dir, or replace them with "
+            f"--overwrite (opengate_jobs) or overwrite_existing_job_folders=True "
+            f"(jobs_split)."
         )
 
     if overwrite_existing_job_folders is True:
@@ -570,8 +636,17 @@ def _collect_resolved_input_files_from_simulation_dict(
     return input_files
 
 
+# warn only once when the input files cannot be linked (copied instead)
+_symlink_failure_warned = False
+
+
 def _stage_input_files(input_files, target_directory, link_files=False):
-    """Copy or link resolved input files and return source-to-target path map."""
+    """Copy or link resolved input files and return source-to-target path map.
+
+    The links are relative. If a link cannot be created (e.g. on Windows
+    without the Developer Mode), the file is copied.
+    """
+    global _symlink_failure_warned
 
     target_directory = Path(target_directory)
     unique_input_files = list(dict.fromkeys(Path(f).resolve() for f in input_files))
@@ -604,15 +679,17 @@ def _stage_input_files(input_files, target_directory, link_files=False):
             relative_target = os.path.relpath(input_file, target_directory)
             try:
                 destination.symlink_to(relative_target)
+                continue
             except OSError as error:
-                fatal(
-                    f"Failed to create symlink from '{relative_target}' to "
-                    f"'{destination}': {error}. On Windows, creating symbolic "
-                    "links requires Developer Mode or Administrator privileges. "
-                    "Use link_files=False to copy files instead."
-                )
-        else:
-            shutil.copy2(input_file, target_directory)
+                if not _symlink_failure_warned:
+                    warning(
+                        f"Cannot create a symbolic link to the input file "
+                        f"'{input_file}' ({error}): the input files are copied. "
+                        f"On Windows, symbolic links require the Developer Mode "
+                        f"or Administrator privileges."
+                    )
+                    _symlink_failure_warned = True
+        shutil.copy2(input_file, target_directory)
 
     return {
         Path(input_file)
@@ -715,7 +792,8 @@ def _transfer_input_files_between_simulations(
 
     This helper is intentionally asymmetric: source paths are resolved against
     the source context, files are staged in the target folder, and the target
-    serialized config is rewritten to point to the staged files.
+    serialized config is rewritten to point to the staged files. Return the
+    rewritten config and the names of the staged files (in target_directory).
     """
 
     # The target child dict encodes the per-job subset of dynamic inputs. Use it
@@ -747,12 +825,13 @@ def _transfer_input_files_between_simulations(
         target_directory,
         link_files=link_files,
     )
-    return _rewrite_transferred_input_paths_in_dict(
+    updated_dict = _rewrite_transferred_input_paths_in_dict(
         target_simulation_dict,
         source_reference_root_dir,
         target_directory,
         transferred_path_map,
     )
+    return updated_dict, sorted(p.name for p in transferred_path_map.values())
 
 
 class JobsSplitManager:
@@ -773,7 +852,7 @@ class JobsSplitManager:
         campaign_dir=None,
         number_of_jobs=1,
         policy=DEFAULT_SPLIT_POLICY,
-        link_files=False,
+        link_files=True,
         overwrite_existing_job_folders=False,
         write_resolved_simulation=True,
         **options,
@@ -958,28 +1037,21 @@ class JobsSplitManager:
             overwrite_existing_job_folders=self.overwrite_existing_job_folders,
         )
 
-        _write_simulation_dictionary_json(
-            self.master_simulation,
-            self.resolved_master_simulation_dict,
-            directory=self.campaign_dir,
-            filename=Path(self.simulation_file),
-        )
+        # The input files are not copied in the campaign folder: the jobs link
+        # to (or copy) the files of the master simulation (in the campaign
+        # folder if it was packaged with copy_inputs, the original files
+        # otherwise). The merged output goes to the output folder of the master
+        # simulation.
+        filenames = [self.simulation_file]
         if self.write_resolved_simulation is True:
-            _write_simulation_dictionary_json(
+            filenames.append(self.resolved_simulation_file)
+        for filename in filenames:
+            _write_campaign_simulation_json(
                 self.master_simulation,
                 self.resolved_master_simulation_dict,
-                directory=self.campaign_dir,
-                filename=Path(self.resolved_simulation_file),
-            )
-        packaged_root_matches_campaign_dir = (
-            self._simulation_path is not None
-            and self._simulation_path.parent.resolve() == Path(self.campaign_dir)
-        )
-        if packaged_root_matches_campaign_dir is False:
-            self.master_simulation.archive_input_files(
-                directory=self.campaign_dir,
-                dct=self.resolved_master_simulation_dict,
-                link_files=self.link_files,
+                self.campaign_dir,
+                filename,
+                keep_output_dir=True,
             )
 
         self.jobs_manifest = {
@@ -1006,7 +1078,9 @@ class JobsSplitManager:
         if self.is_packaged is False:
             self.package_master_campaign()
 
-        for job_definition in self.job_definitions:
+        bar = TerminalProgressBar(len(self.job_definitions), "Split")
+        for i, job_definition in enumerate(self.job_definitions):
+            bar.update(i)
             # Each child simulation starts from the immutable resolved master
             # representation and is then rewritten to one job's local scope.
             child_simulation = _clone_simulation_from_dictionary(
@@ -1024,13 +1098,18 @@ class JobsSplitManager:
             )
             job_folder.mkdir(parents=True, exist_ok=False)
             child_simulation_dict = child_simulation.to_dictionary()
-            updated_child_simulation_dict = _transfer_input_files_between_simulations(
-                self.resolved_master_simulation_dict,
-                self.master_source_reference_simulation_dir,
-                child_simulation_dict,
-                job_folder,
-                link_files=self.link_files,
+            updated_child_simulation_dict, input_files = (
+                _transfer_input_files_between_simulations(
+                    self.resolved_master_simulation_dict,
+                    self.master_source_reference_simulation_dir,
+                    child_simulation_dict,
+                    job_folder,
+                    link_files=self.link_files,
+                )
             )
+            # the input files of the job (links or copies in its folder): a
+            # job folder copied with its links dereferenced is self-contained
+            child_metadata["input_files"] = input_files
             with open(job_folder / JOB_SIMULATION_FILENAME, "w") as output_file:
                 dump_json(updated_child_simulation_dict, output_file)
             with open(job_folder / JOB_METADATA_FILENAME, "w") as output_file:
@@ -1044,6 +1123,8 @@ class JobsSplitManager:
                 }
             )
             self._job_folders.append(job_folder)
+        bar.update(len(self.job_definitions))
+        bar.close()
 
         self.is_materialized = True
 
@@ -1088,11 +1169,21 @@ def jobs_split(
     campaign_dir=None,
     number_of_jobs=1,
     policy=DEFAULT_SPLIT_POLICY,
-    link_files=False,
+    link_files=True,
     overwrite_existing_job_folders=False,
     write_resolved_simulation=True,
     **options,
 ):
+    """Split a simulation into job folders in campaign_dir.
+
+    The simulation is given as an object (simulation) or as a folder with its
+    json file (simulation_folder, e.g. a folder made by package_simulation).
+    Each job folder contains the simulation of the job and its input files:
+    relative symbolic links (link_files=True, default) to the input files of
+    the simulation, or copies (link_files=False). A job folder copied with its
+    links dereferenced is self-contained (its input files are listed in
+    job_metadata.json).
+    """
     jobs_split_manager = JobsSplitManager(
         simulation=simulation,
         simulation_folder=simulation_folder,
@@ -1135,6 +1226,33 @@ def _get_job_execution_status_path(job_folder):
     return Path(job_folder) / JOB_EXECUTION_STATUS_FILENAME
 
 
+# Status files are rewritten by the job processes while other processes poll
+# them. On Windows, a file cannot be replaced while another process has it open
+# (and cannot be opened while it is being replaced): both raise PermissionError.
+# These conflicts last a few milliseconds, so retry for a short while.
+STATUS_FILE_RETRY_ATTEMPTS = 50
+STATUS_FILE_RETRY_DELAY_S = 0.1
+
+
+def _replace_with_retry(source_path, target_path):
+    for attempt in range(STATUS_FILE_RETRY_ATTEMPTS):
+        try:
+            os.replace(source_path, target_path)
+            return
+        except PermissionError:
+            if attempt == STATUS_FILE_RETRY_ATTEMPTS - 1:
+                raise
+            time.sleep(STATUS_FILE_RETRY_DELAY_S)
+
+
+def _load_status_file(status_path):
+    return load_json_with_retry(
+        status_path,
+        attempts=STATUS_FILE_RETRY_ATTEMPTS,
+        delay_s=STATUS_FILE_RETRY_DELAY_S,
+    )
+
+
 def _dump_json_atomic(output_path, data):
     """Write JSON atomically so status readers never observe a truncated file."""
     output_path = Path(output_path)
@@ -1146,7 +1264,7 @@ def _dump_json_atomic(output_path, data):
             dump_json(data, output_file)
             output_file.flush()
             os.fsync(output_file.fileno())
-        os.replace(temporary_output_path, output_path)
+        _replace_with_retry(temporary_output_path, output_path)
     finally:
         if temporary_output_path.exists():
             temporary_output_path.unlink()
@@ -1283,8 +1401,7 @@ def load_jobs_backend_status(split_root_folder):
     status_path = _get_jobs_backend_status_path(split_root_folder)
     if not status_path.exists():
         return None
-    with open(status_path, "r") as input_file:
-        return load_json(input_file)
+    return _load_status_file(status_path)
 
 
 def _write_jobs_backend_status(
@@ -1323,8 +1440,7 @@ def load_job_execution_status(job_folder):
     status_path = _get_job_execution_status_path(job_folder)
     if not status_path.exists():
         return None
-    with open(status_path, "r") as input_file:
-        return load_json(input_file)
+    return _load_status_file(status_path)
 
 
 def _write_job_execution_status(
@@ -1336,6 +1452,9 @@ def _write_job_execution_status(
     started_at=None,
     finished_at=None,
     error_message=None,
+    scheduler_job_id=None,
+    pid=None,
+    hostname=None,
 ):
     if status not in JOB_EXECUTION_ALLOWED_STATUSES:
         fatal(
@@ -1352,13 +1471,329 @@ def _write_job_execution_status(
         "finished_at": finished_at,
         "updated_at": _now_isoformat(),
         "error_message": error_message,
+        "scheduler_job_id": scheduler_job_id,
     }
+    if pid is not None:
+        # process of the running job (to cancel a local job)
+        status_data["pid"] = pid
+        status_data["hostname"] = hostname
     _dump_json_atomic(_get_job_execution_status_path(job_folder), status_data)
     return status_data
 
 
+def _mark_job_as_submitted(job_folder, backend):
+    """Write the status 'submitted' of a job (waiting for the scheduler or for
+    a local worker), before its submission: the job may start (and write
+    'running') before the submit command returns. Return the previous status
+    (None if no status), to restore it if the submission fails."""
+    job_folder = Path(job_folder)
+    previous = load_job_execution_status(job_folder)
+    _write_job_execution_status(
+        job_folder,
+        _load_job_metadata(job_folder),
+        backend=backend,
+        status="submitted",
+        submitted_at=_now_isoformat(),
+    )
+    return previous
+
+
+def _restore_job_execution_status(job_folder, previous):
+    """Status of a job before a failed submission (see _mark_job_as_submitted)"""
+    if previous is None:
+        _get_job_execution_status_path(job_folder).unlink(missing_ok=True)
+    else:
+        _dump_json_atomic(_get_job_execution_status_path(job_folder), previous)
+
+
+def _set_scheduler_job_id(job_folder, scheduler_job_id):
+    """Add the id given by the scheduler to the status of a submitted job (only
+    informative, e.g. for sacct), if the job has not started meanwhile."""
+    if scheduler_job_id is None:
+        return
+    current = load_job_execution_status(job_folder)
+    if current is None:
+        return
+    if current.get("status") == "submitted":
+        current["scheduler_job_id"] = scheduler_job_id
+        current["updated_at"] = _now_isoformat()
+        _dump_json_atomic(_get_job_execution_status_path(job_folder), current)
+
+
+def _extract_scheduler_job_id(submit_stdout):
+    """The job id printed by sbatch ('Submitted batch job 1234', or '1234'
+    with --parsable) or qsub ('1234.server')"""
+    lines = (submit_stdout or "").strip().splitlines()
+    if len(lines) == 0:
+        return None
+    match = re.search(r"Submitted batch job (\d+)", lines[0])
+    if match:
+        return match.group(1)
+    return lines[0].split(";")[0].strip() or None
+
+
+def _seconds_since(isoformat_time, now=None):
+    if isoformat_time is None:
+        return None
+    try:
+        t = datetime.fromisoformat(str(isoformat_time))
+    except ValueError:
+        return None
+    return ((now or datetime.now()) - t).total_seconds()
+
+
+def get_job_last_news(job_folder, execution_status_data):
+    """For a running job: the time (seconds) since its last news and whether it
+    is lost. The news are the progress of the job (job_progress.json, written
+    during the event loop by the progress hook of the source manager, with an
+    interval in wall clock), or the status file if no progress yet. Same for
+    all the backends: only the files of the job are read.
+    Return (seconds_since_last_news, is_lost)."""
+    progress = read_job_progress(job_folder)
+    generating_events = False
+    last_news = None
+    if progress is not None and progress.get("updated_at") is not None:
+        last_news = progress["updated_at"]
+        generating_events = progress.get("status") == "running"
+    elif execution_status_data is not None:
+        last_news = execution_status_data.get(
+            "updated_at", execution_status_data.get("started_at")
+        )
+    seconds = _seconds_since(last_news)
+    if seconds is None:
+        return None, False
+    limit = JOB_LOST_AFTER if generating_events else JOB_LOST_AFTER_NO_EVENT
+    return seconds, seconds > limit
+
+
+def _mark_running_jobs_as_interrupted(job_folders):
+    """Set the status of the jobs still 'running' to 'interrupted'.
+
+    Used when the campaign is interrupted by the user (Control-C): the
+    simulation of a job stops immediately (exit in the Geant4 signal handler),
+    without writing its final status. The jobs with another status (e.g.
+    completed) are not modified. An interrupted job is run again by jobs_run().
+    Return the names of the job folders that were marked.
+    """
+    marked = []
+    for job_folder in job_folders:
+        job_folder = Path(job_folder)
+        try:
+            current = load_job_execution_status(job_folder)
+        except Exception:
+            continue
+        if current is None or current.get("status") not in ("running", "submitted"):
+            continue
+        _write_job_execution_status(
+            job_folder,
+            current,
+            backend=current.get("backend"),
+            status="interrupted",
+            submitted_at=current.get("submitted_at"),
+            started_at=current.get("started_at"),
+            finished_at=_now_isoformat(),
+            error_message="Interrupted by the user (Control-C).",
+        )
+        marked.append(job_folder.name)
+    return marked
+
+
+class JobProgressWriter:
+    """Progress hook of a child job: writes the number of generated and
+    expected events in the job folder (job_progress.json), read by the
+    progress bar of the campaign. A module-level class, so that it can be
+    pickled with the simulation (start_new_process=True).
+    """
+
+    def __init__(self, path, interval=JOB_PROGRESS_INTERVAL):
+        self.path = str(path)
+        self._interval = interval  # used by the progress_hook setter
+
+    def __call__(self, simulation_engine, status="running"):
+        try:
+            source_engine = simulation_engine.source_engine
+            # same managers as for the expected number of events
+            managers = [source_engine.g4_master_source_manager]
+            if (
+                simulation_engine.simulation.multithreaded
+                and len(source_engine.g4_thread_source_managers) > 0
+            ):
+                managers = source_engine.g4_thread_source_managers
+            generated = sum(int(m.GetTotalGeneratedEvents()) for m in managers)
+            expected = source_engine.expected_number_of_events
+            progress = {
+                "status": status,
+                "generated_events": generated,
+                "expected_events": expected if isinstance(expected, int) else None,
+                "updated_at": _now_isoformat(),
+            }
+            # written then renamed: the progress bar never reads a partial file
+            tmp_path = self.path + ".tmp"
+            with open(tmp_path, "w") as f:
+                json.dump(progress, f)
+            os.replace(tmp_path, self.path)
+        except Exception:
+            # the progress is only informative, it never stops the job
+            pass
+
+
+def read_job_progress(job_folder):
+    """The content of job_progress.json of a job, or None"""
+    try:
+        with open(Path(job_folder) / JOB_PROGRESS_FILENAME, "r") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _format_duration(seconds):
+    seconds = int(seconds)
+    h, m, s = seconds // 3600, (seconds % 3600) // 60, seconds % 60
+    return f"{h}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
+
+
+def _format_count(n):
+    for factor, unit in ((1e9, "G"), (1e6, "M"), (1e3, "k")):
+        if n >= factor:
+            return f"{n / factor:.1f}{unit}"
+    return str(int(n))
+
+
+class TerminalProgressBar:
+    """A progress bar on one terminal line, for a loop of known length
+    (e.g. the split of the jobs). Drawn only in a terminal (not in a log
+    file), at most every 0.2 s."""
+
+    width = 30
+
+    def __init__(self, total, label, summary_line=False):
+        self.total = total
+        self.label = label
+        self.start_time = time.perf_counter()
+        self.last_draw = None
+        self.enabled = sys.stdout.isatty() and total > 0
+        # not in a terminal (e.g. a log file): one line when closed
+        self.summary_line = summary_line
+
+    def update(self, done):
+        if not self.enabled:
+            return
+        now = time.perf_counter()
+        if (
+            done < self.total
+            and self.last_draw is not None
+            and now - self.last_draw < 0.2
+        ):
+            return
+        self.last_draw = now
+        elapsed = now - self.start_time
+        fraction = done / self.total
+        eta = "?"
+        if done > 0:
+            eta = _format_duration(elapsed * (self.total - done) / done)
+        n = int(round(fraction * self.width))
+        sys.stdout.write(
+            f"\r{self.label} {done}/{self.total} |{'#' * n}{'-' * (self.width - n)}| "
+            f"[{_format_duration(elapsed)} < {eta}]"
+        )
+        sys.stdout.flush()
+
+    def close(self):
+        if self.enabled and self.last_draw is not None:
+            sys.stdout.write("\n")
+            sys.stdout.flush()
+        elif self.summary_line and self.total > 0:
+            elapsed = _format_duration(time.perf_counter() - self.start_time)
+            print(f"{self.label} {self.total}/{self.total} [{elapsed}]", flush=True)
+
+
+class CampaignProgressBar:
+    """One progress bar for all the jobs of a local campaign, drawn on a single
+    terminal line. The fraction of a running job is its number of generated
+    events over its expected number of events (job_progress.json); a completed
+    job counts as 1. The jobs are considered of equal size (split in time)."""
+
+    width = 30
+
+    def __init__(self, campaign_dir):
+        self.campaign_dir = Path(campaign_dir)
+        self.start_time = time.perf_counter()
+        self.drawn = False
+
+    def update(self, status_data):
+        jobs = status_data.get("jobs", []) if status_data else []
+        if len(jobs) == 0:
+            return
+        fraction = 0.0
+        events = 0
+        done = 0
+        for job in jobs:
+            execution_status = job.get("execution_status")
+            progress = read_job_progress(self.campaign_dir / job["folder_name"])
+            if progress is not None:
+                events += progress.get("generated_events") or 0
+            if execution_status == "completed":
+                fraction += 1.0
+                done += 1
+            elif progress is not None and progress.get("expected_events"):
+                fraction += min(
+                    1.0, progress["generated_events"] / progress["expected_events"]
+                )
+        fraction /= len(jobs)
+        elapsed = time.perf_counter() - self.start_time
+        eta = "?"
+        if fraction > 0.0:
+            eta = _format_duration(elapsed * max(0.0, 1.0 - fraction) / fraction)
+        n = int(round(fraction * self.width))
+        line = (
+            f"\rJobs {done}/{len(jobs)} |{'#' * n}{'-' * (self.width - n)}| "
+            f"{fraction * 100:5.1f}% {_format_count(events)} events "
+            f"[{_format_duration(elapsed)} < {eta}]"
+        )
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        self.drawn = True
+
+    def close(self):
+        if self.drawn:
+            sys.stdout.write("\n")
+            sys.stdout.flush()
+            self.drawn = False
+
+
+class _RedirectOutputToFile:
+    """Redirect the standard output and error of the process (file descriptors
+    1 and 2, so also the output of Geant4 and of the subprocesses) to a file.
+    Used for the local jobs: they share the terminal with the progress bar of
+    the campaign, their output goes to the log file of their folder."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+
+    def __enter__(self):
+        sys.stdout.flush()
+        sys.stderr.flush()
+        self._log = open(self.path, "w")
+        self._saved = (os.dup(1), os.dup(2))
+        os.dup2(self._log.fileno(), 1)
+        os.dup2(self._log.fileno(), 2)
+        return self
+
+    def __exit__(self, *args):
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os.dup2(self._saved[0], 1)
+        os.dup2(self._saved[1], 2)
+        os.close(self._saved[0])
+        os.close(self._saved[1])
+        self._log.close()
+        return False
+
+
 def _run_job_folder(job_folder, backend, start_new_process):
     """Execute one child job from its persisted job folder.
+
+    With a local backend, the output of the job goes to job.log in its folder.
 
     The caller decides whether the simulation itself should run in the current
     process or dispatch one more subprocess via
@@ -1367,15 +1802,28 @@ def _run_job_folder(job_folder, backend, start_new_process):
     detach orchestration from the caller.
     """
     job_folder = Path(job_folder).resolve()
+    if backend in ("local_pool", "local_sequential"):
+        with _RedirectOutputToFile(job_folder / JOB_LOG_FILENAME):
+            return _run_job_folder_in_process(job_folder, backend, start_new_process)
+    return _run_job_folder_in_process(job_folder, backend, start_new_process)
+
+
+def _run_job_folder_in_process(job_folder, backend, start_new_process):
     metadata = {
         "job_id": None,
         "job_index": None,
     }
     submitted_at = _now_isoformat()
     started_at = _now_isoformat()
+    scheduler_job_id = None
 
     try:
         metadata = _load_job_metadata(job_folder)
+        # keep the submission time and the scheduler job id
+        previous = load_job_execution_status(job_folder)
+        if previous is not None and previous.get("status") == "submitted":
+            submitted_at = previous.get("submitted_at") or submitted_at
+            scheduler_job_id = previous.get("scheduler_job_id")
         _write_job_execution_status(
             job_folder,
             metadata,
@@ -1383,6 +1831,21 @@ def _run_job_folder(job_folder, backend, start_new_process):
             status="running",
             submitted_at=submitted_at,
             started_at=started_at,
+            scheduler_job_id=scheduler_job_id,
+            pid=os.getpid(),
+            hostname=socket.gethostname(),
+        )
+        # no event simulated yet: the progress hook writes 'running' during the
+        # event loop (see get_job_last_news)
+        progress_path = job_folder / JOB_PROGRESS_FILENAME
+        _dump_json_atomic(
+            progress_path,
+            {
+                "status": "initializing",
+                "generated_events": 0,
+                "expected_events": None,
+                "updated_at": _now_isoformat(),
+            },
         )
 
         simulation_path = job_folder / metadata.get(
@@ -1391,6 +1854,20 @@ def _run_job_folder(job_folder, backend, start_new_process):
         sim = create_sim_from_json(simulation_path)
         sim.simulation_dir = job_folder
         sim.output_dir = job_folder / "output"
+        # progress of the job, read by the progress bar of the campaign
+        # and by the status (lost jobs)
+        sim.progress_hook = JobProgressWriter(
+            progress_path,
+            interval=(
+                JOB_PROGRESS_INTERVAL
+                if backend in LOCAL_JOBS_BACKENDS
+                else JOB_PROGRESS_INTERVAL_CLUSTER
+            ),
+        )
+        if backend in ("local_pool", "local_sequential"):
+            # the local jobs share the terminal: one progress bar for the whole
+            # campaign (SplitRunMergeController.wait), not one per job
+            sim.progress_bar = False
         sim.run(start_new_process=start_new_process)
 
         finished_at = _now_isoformat()
@@ -1402,6 +1879,7 @@ def _run_job_folder(job_folder, backend, start_new_process):
             submitted_at=submitted_at,
             started_at=started_at,
             finished_at=finished_at,
+            scheduler_job_id=scheduler_job_id,
         )
         return {
             "job_id": metadata.get("job_id"),
@@ -1409,10 +1887,17 @@ def _run_job_folder(job_folder, backend, start_new_process):
             "job_folder": str(job_folder),
             "status": "completed",
         }
+    except KeyboardInterrupt:
+        # Control-C before the Geant4 signal handler is installed, or in the
+        # process waiting for the simulation subprocess
+        _mark_running_jobs_as_interrupted([job_folder])
+        raise
     except Exception as error:
         finished_at = _now_isoformat()
         error_message = f"{type(error).__name__}: {error}"
         traceback_str = traceback.format_exc()
+        # also in the output of the job (job.log for the local backends)
+        print(traceback_str, file=sys.stderr)
         _write_job_execution_status(
             job_folder,
             metadata,
@@ -1422,6 +1907,7 @@ def _run_job_folder(job_folder, backend, start_new_process):
             started_at=started_at,
             finished_at=finished_at,
             error_message=f"{error_message}\n{traceback_str}",
+            scheduler_job_id=scheduler_job_id,
         )
         return {
             "job_id": metadata.get("job_id"),
@@ -1488,6 +1974,7 @@ def _run_job_folders_in_local_pool(
     pool = ctx.Pool(
         processes=int(n_workers),
         maxtasksperchild=1,
+        initializer=_ignore_sigint_in_pool_worker,
     )
     try:
         results = pool.map(_run_job_folder_local_pool, [str(p) for p in job_folders])
@@ -1497,10 +1984,22 @@ def _run_job_folders_in_local_pool(
         pool.close()
         pool.join()
         return results
-    except Exception:
+    except BaseException:
+        # also for KeyboardInterrupt (Control-C), which is not an Exception:
+        # without terminate(), the pool is left in a broken state
         pool.terminate()
         pool.join()
         raise
+
+
+def _ignore_sigint_in_pool_worker():
+    # Control-C is handled by the campaign process (that terminates the pool);
+    # a worker waiting for a job would otherwise print a KeyboardInterrupt
+    # traceback. While a simulation is running, Control-C still stops it: the
+    # Geant4 signal handler is installed when the simulation starts.
+    import signal
+
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
 
 
 def _render_htcondor_submit_file_lines(job_folders, backend_options):
@@ -1547,69 +2046,6 @@ def _extract_htcondor_cluster_id(submit_stdout):
     return match.group(1)
 
 
-def _write_slurm_job_folders_file(split_root_folder, job_folders, backend_options):
-    job_folders_path = Path(split_root_folder) / backend_options["job_folders_filename"]
-    job_folders_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(job_folders_path, "w") as output_file:
-        for job_folder in job_folders:
-            output_file.write(f"{Path(job_folder).resolve()}\n")
-    return job_folders_path
-
-
-def _example_render_slurm_submit_script_lines(job_folders_file_path, **kwargs):
-    """Example Slurm submit-script renderer for users and tests.
-
-    The public Slurm backend expects the user to provide a renderer via
-    backend_options["submit_script_renderer"]. This helper remains as a
-    reference template and for internal tests.
-    """
-    script_commands = {
-        "output": "opengate_job_runner.%A_%a.out",
-        "error": "opengate_job_runner.%A_%a.err",
-    }
-    script_commands.update(kwargs.get("script_commands", {}))
-    job_runner_command = kwargs.get("job_runner_command", "opengate_job_runner")
-    lines = ["#!/bin/sh"]
-    lines.extend([f"#SBATCH --{key}={value}" for key, value in script_commands.items()])
-    lines.extend(
-        [
-            "",
-            "set -eu",
-            f'JOB_FOLDERS_FILE="{job_folders_file_path}"',
-            'JOB_FOLDER="$(sed -n "$((SLURM_ARRAY_TASK_ID + 1))p" "$JOB_FOLDERS_FILE")"',
-            'cd "$JOB_FOLDER"',
-            f"exec {job_runner_command} . --backend slurm",
-            "",
-        ]
-    )
-    return lines
-
-
-def _write_slurm_submit_script(
-    split_root_folder, job_folders_file_path, backend_options
-):
-    submit_file_path = Path(split_root_folder) / backend_options["submit_filename"]
-    submit_file_path.parent.mkdir(parents=True, exist_ok=True)
-    submit_script_lines = backend_options["submit_script_renderer"](
-        job_folders_file_path,
-        **backend_options.get("submit_script_renderer_kwargs", {}),
-    )
-    submit_file_content = "\n".join([str(line) for line in submit_script_lines])
-    with open(submit_file_path, "w") as output_file:
-        output_file.write(submit_file_content)
-    os.chmod(submit_file_path, 0o755)
-    return submit_file_path
-
-
-def _extract_slurm_job_id(submit_stdout):
-    match = re.search(
-        r"Submitted batch job\s+(\d+)", submit_stdout, flags=re.IGNORECASE
-    )
-    if match is None:
-        return None
-    return match.group(1)
-
-
 def _submit_job_folders_to_htcondor(
     split_root_folder,
     job_folders,
@@ -1622,6 +2058,10 @@ def _submit_job_folders_to_htcondor(
     command = [backend_options["submit_binary"]]
     command.extend(backend_options.get("command_line_args", []))
     command.append(str(submit_file_path))
+    previous = {
+        job_folder: _mark_job_as_submitted(job_folder, "htcondor")
+        for job_folder in job_folders
+    }
     try:
         completed_process = subprocess.run(
             command,
@@ -1631,11 +2071,15 @@ def _submit_job_folders_to_htcondor(
             check=False,
         )
     except FileNotFoundError as error:
+        for job_folder, p in previous.items():
+            _restore_job_execution_status(job_folder, p)
         raise GateJobsBackendError(
             f"HTCondor submission command not found: {backend_options['submit_binary']}."
         ) from error
 
     if completed_process.returncode != 0:
+        for job_folder, p in previous.items():
+            _restore_job_execution_status(job_folder, p)
         raise GateJobsBackendError(
             "HTCondor submission failed.\n"
             f"Command: {' '.join(command)}\n"
@@ -1643,6 +2087,12 @@ def _submit_job_folders_to_htcondor(
             f"stdout:\n{completed_process.stdout}\n"
             f"stderr:\n{completed_process.stderr}"
         )
+
+    # one cluster, one process per job (in the order of the submit file)
+    cluster_id = _extract_htcondor_cluster_id(completed_process.stdout)
+    if cluster_id is not None:
+        for i, job_folder in enumerate(job_folders):
+            _set_scheduler_job_id(job_folder, f"{cluster_id}.{i}")
 
     status_data = _write_jobs_backend_status(
         split_root_folder,
@@ -1668,67 +2118,182 @@ def _submit_job_folders_to_htcondor(
     }
 
 
+def _get_slurm_submit_command(backend_options, job_folder):
+    """sbatch command of one job: the options (command_line_args) as given,
+    and the job folder (JOBDIR) added to the --export option, or
+    --export=ALL,JOBDIR=... if there is none."""
+    args = list(backend_options.get("command_line_args", []))
+    jobdir = f"JOBDIR={job_folder}"
+    for i, arg in enumerate(args):
+        if arg.startswith("--export="):
+            args[i] = f"{arg},{jobdir}"
+            break
+    else:
+        args.append(f"--export=ALL,{jobdir}")
+    return [
+        backend_options["submit_binary"],
+        *args,
+        str(backend_options["submit_filename"]),
+    ]
+
+
+def _parse_slurm_cpus_per_task(tokens):
+    for i, token in enumerate(tokens):
+        match = re.fullmatch(r"(?:--cpus-per-task=|-c)(\d+)", token)
+        if match:
+            return int(match.group(1))
+        if token in ("-c", "--cpus-per-task") and i + 1 < len(tokens):
+            if tokens[i + 1].isdigit():
+                return int(tokens[i + 1])
+    return None
+
+
+def _get_slurm_cpus_per_task(split_root_folder, backend_options):
+    """Number of cores per job: --cpus-per-task (or -c) of the sbatch command
+    line, else of the #SBATCH lines of the submitted file, else 1 (default of
+    slurm)."""
+    n = _parse_slurm_cpus_per_task(backend_options.get("command_line_args", []))
+    if n is not None:
+        return n
+    path = Path(backend_options["submit_filename"])
+    if not path.is_absolute():
+        path = Path(split_root_folder) / path
+    try:
+        with open(path) as f:
+            for line in f:
+                if line.startswith("#SBATCH"):
+                    tokens = line[len("#SBATCH") :].split("#")[0].split()
+                    n = _parse_slurm_cpus_per_task(tokens)
+                    if n is not None:
+                        return n
+    except OSError:
+        pass
+    return 1
+
+
+def _get_campaign_number_of_threads(manifest_path, manifest):
+    """number_of_threads of the simulation of the campaign (None if unknown)"""
+    try:
+        path = _get_master_simulation_paths_from_manifest(manifest_path, manifest)[0]
+        with open(path) as f:
+            return int(load_json(f)["user_info"].get("number_of_threads", 1))
+    except Exception:
+        return None
+
+
+def _get_default_number_of_workers(manifest_path, manifest):
+    """Local backend: all the jobs at the same time, but not more than the
+    cores of the computer (number of cores / number of threads per job)."""
+    n_jobs = manifest.get("number_of_jobs", len(manifest.get("jobs", [])))
+    threads = _get_campaign_number_of_threads(manifest_path, manifest) or 1
+    n_cores = os.cpu_count() or 1
+    return max(1, min(n_jobs, n_cores // max(threads, 1)))
+
+
+def _warn_if_slurm_cpus_differ_from_threads(manifest_path, manifest, backend_options):
+    """Warning if the cores reserved per job differ from the number of
+    threads of the simulation (only a warning: more cores may be wanted for
+    the memory)."""
+    threads = _get_campaign_number_of_threads(manifest_path, manifest)
+    if threads is None:
+        return
+    cpus = _get_slurm_cpus_per_task(manifest_path.parent, backend_options)
+    if cpus != threads:
+        warning(
+            f"Each job uses {threads} thread(s) (number_of_threads of the "
+            f"simulation) but slurm reserves {cpus} core(s) per job "
+            f"(--cpus-per-task): use --cpus-per-task={threads} (--submit-args, "
+            f"or the #SBATCH lines of {backend_options['submit_filename']}), "
+            f"unless more cores are wanted for the memory."
+        )
+
+
 def _submit_job_folders_to_slurm(
     split_root_folder,
     job_folders,
     backend_options,
     skipped_completed_jobs,
 ):
-    job_folders_file_path = _write_slurm_job_folders_file(
-        split_root_folder, job_folders, backend_options
-    )
-    submit_file_path = _write_slurm_submit_script(
-        split_root_folder, job_folders_file_path, backend_options
-    )
-    command = [backend_options["submit_binary"]]
-    command.extend(backend_options.get("command_line_args", []))
-    command.append(f"--array=0-{len(job_folders) - 1}")
-    command.append(str(submit_file_path))
-    try:
-        completed_process = subprocess.run(
-            command,
-            cwd=split_root_folder,
-            capture_output=True,
-            text=True,
-            check=False,
+    first_command = None
+    for job_folder in job_folders:
+        command = _get_slurm_submit_command(backend_options, job_folder)
+        if first_command is None:
+            first_command = command
+        previous = _mark_job_as_submitted(job_folder, "slurm")
+        try:
+            completed_process = subprocess.run(
+                command,
+                cwd=split_root_folder,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except FileNotFoundError as error:
+            _restore_job_execution_status(job_folder, previous)
+            raise GateJobsBackendError(
+                f"Slurm submission command not found: {backend_options['submit_binary']}."
+            ) from error
+
+        if completed_process.returncode != 0:
+            _restore_job_execution_status(job_folder, previous)
+            raise GateJobsBackendError(
+                "Slurm submission failed.\n"
+                f"Command: {' '.join(command)}\n"
+                f"Return code: {completed_process.returncode}\n"
+                f"stdout:\n{completed_process.stdout}\n"
+                f"stderr:\n{completed_process.stderr}"
+            )
+        _set_scheduler_job_id(
+            job_folder, _extract_scheduler_job_id(completed_process.stdout)
         )
-    except FileNotFoundError as error:
-        raise GateJobsBackendError(
-            f"Slurm submission command not found: {backend_options['submit_binary']}."
-        ) from error
+    return {"submission_command": first_command}
 
-    if completed_process.returncode != 0:
-        raise GateJobsBackendError(
-            "Slurm submission failed.\n"
-            f"Command: {' '.join(command)}\n"
-            f"Return code: {completed_process.returncode}\n"
-            f"stdout:\n{completed_process.stdout}\n"
-            f"stderr:\n{completed_process.stderr}"
+
+def _submit_job_folders_to_pbs(
+    split_root_folder,
+    job_folders,
+    backend_options,
+    skipped_completed_jobs,
+):
+    first_command = None
+    for job_folder in job_folders:
+        command = [backend_options["submit_binary"]]  # -> qsub
+        command.extend(
+            backend_options.get("command_line_args", [])
+        )  # + set the path to the job folder
+        command.append("-v")
+        command.append("JOBDIR=" + str(job_folder))
+        command.append(str(backend_options["submit_filename"]))  # ->pbs filename
+        if first_command is None:
+            first_command = command
+        previous = _mark_job_as_submitted(job_folder, "pbs")
+        try:
+            completed_process = subprocess.run(
+                command,
+                cwd=split_root_folder,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except FileNotFoundError as error:
+            _restore_job_execution_status(job_folder, previous)
+            raise GateJobsBackendError(
+                f"PBS submission command not found: {backend_options['submit_binary']}."
+            ) from error
+
+        if completed_process.returncode != 0:
+            _restore_job_execution_status(job_folder, previous)
+            raise GateJobsBackendError(
+                "qsub submission failed.\n"
+                f"Command: {' '.join(command)}\n"
+                f"Return code: {completed_process.returncode}\n"
+                f"stdout:\n{completed_process.stdout}\n"
+                f"stderr:\n{completed_process.stderr}"
+            )
+        _set_scheduler_job_id(
+            job_folder, _extract_scheduler_job_id(completed_process.stdout)
         )
-
-    status_data = _write_jobs_backend_status(
-        split_root_folder,
-        backend="slurm",
-        status="submitted",
-        submitted_jobs=len(job_folders),
-        skipped_completed_jobs=skipped_completed_jobs,
-        submitted_at=_now_isoformat(),
-        scheduler_job_id=_extract_slurm_job_id(completed_process.stdout),
-        submit_file_path=str(submit_file_path),
-        submit_command=command,
-        submission_stdout=completed_process.stdout,
-        submission_stderr=completed_process.stderr,
-    )
-
-    return {
-        "submit_file_path": str(submit_file_path),
-        "job_folders_file_path": str(job_folders_file_path),
-        "submission_command": command,
-        "submission_stdout": completed_process.stdout,
-        "submission_stderr": completed_process.stderr,
-        "scheduler_job_id": status_data["scheduler_job_id"],
-        "backend_status_path": str(_get_jobs_backend_status_path(split_root_folder)),
-    }
+    return {"submission_command": first_command}
 
 
 def _run_jobs_campaign(job_folders, backend, backend_options):
@@ -1738,13 +2303,30 @@ def _run_jobs_campaign(job_folders, backend, backend_options):
     the selected child jobs are executed after ``jobs_run()`` has detached the
     campaign from the caller process.
     """
-    if backend == "local_sequential":
-        return _run_job_folders_in_local_sequential(job_folders)
+    try:
+        if backend == "local_sequential":
+            return _run_job_folders_in_local_sequential(job_folders)
 
-    if backend == "local_pool":
-        return _run_job_folders_in_local_pool(job_folders, **backend_options)
+        if backend == "local_pool":
+            return _run_job_folders_in_local_pool(job_folders, **backend_options)
+    except KeyboardInterrupt:
+        _mark_running_jobs_as_interrupted(job_folders)
+        raise
 
     raise GateJobsBackendError(f"Unknown jobs backend '{backend}'.")
+
+
+def _run_jobs_campaign_process(job_folders, backend, backend_options):
+    """Target of the detached campaign process (see jobs_run).
+
+    On Control-C, the running jobs are marked as interrupted (by
+    _run_jobs_campaign) and the process exits quietly with the code 130
+    (the caller process reports the interruption).
+    """
+    try:
+        _run_jobs_campaign(job_folders, backend, backend_options)
+    except KeyboardInterrupt:
+        sys.exit(130)
 
 
 def _validate_jobs_backend_options(backend, backend_options):
@@ -1777,6 +2359,7 @@ def _validate_jobs_backend_options(backend, backend_options):
             "job_runner_command",
             "submit_filename",
             "submit_binary",
+            "cancel_binary",
         }
         unknown_keys = set(backend_options.keys()).difference(allowed_top_level_keys)
         if len(unknown_keys) > 0:
@@ -1814,52 +2397,48 @@ def _validate_jobs_backend_options(backend, backend_options):
         validated_options["submit_binary"] = str(validated_options["submit_binary"])
         return validated_options
 
-    if backend == "slurm":
+    if backend == "slurm" or backend == "pbs":
         allowed_top_level_keys = {
-            "submit_script_renderer",
-            "submit_script_renderer_kwargs",
             "command_line_args",
             "submit_filename",
-            "job_folders_filename",
             "submit_binary",
+            "cancel_binary",
         }
         unknown_keys = set(backend_options.keys()).difference(allowed_top_level_keys)
         if len(unknown_keys) > 0:
-            raise GateJobsBackendError(
-                f"The slurm backend received unknown option groups: {sorted(unknown_keys)}."
-            )
+            if backend == "slurm":
+                raise GateJobsBackendError(
+                    f"The slurm backend received unknown option groups: {sorted(unknown_keys)}."
+                )
+            elif backend == "pbs":
+                raise GateJobsBackendError(
+                    f"The pbs backend received unknown option groups: {sorted(unknown_keys)}."
+                )
 
         validated_options = dict(backend_options)
-        validated_options.setdefault("submit_script_renderer_kwargs", {})
         validated_options.setdefault("command_line_args", [])
-        validated_options.setdefault("submit_filename", SLURM_SUBMIT_FILENAME)
-        validated_options.setdefault("job_folders_filename", SLURM_JOB_FOLDERS_FILENAME)
-        validated_options.setdefault("submit_binary", "sbatch")
+        if backend == "slurm":
+            validated_options.setdefault("submit_filename", SLURM_SUBMIT_FILENAME)
+        elif backend == "pbs":
+            validated_options.setdefault("submit_filename", PBS_SUBMIT_FILENAME)
+        validated_options.setdefault(
+            "submit_binary", "sbatch" if backend == "slurm" else "qsub"
+        )
 
-        if "submit_script_renderer" not in validated_options:
-            raise GateJobsBackendError(
-                "The slurm backend requires a submit_script_renderer callable."
-            )
-        if not callable(validated_options["submit_script_renderer"]):
-            raise GateJobsBackendError(
-                "The slurm backend requires submit_script_renderer to be callable."
-            )
-        if not isinstance(validated_options["submit_script_renderer_kwargs"], dict):
-            raise GateJobsBackendError(
-                "The slurm backend requires submit_script_renderer_kwargs to be a dictionary."
-            )
         if not isinstance(validated_options["command_line_args"], (list, tuple)):
-            raise GateJobsBackendError(
-                "The slurm backend requires command_line_args to be a list or tuple."
-            )
+            if backend == "slurm":
+                raise GateJobsBackendError(
+                    "The slurm backend requires command_line_args to be a list or tuple."
+                )
+            elif backend == "pbs":
+                raise GateJobsBackendError(
+                    "The pbs backend requires command_line_args to be a list or tuple."
+                )
 
         validated_options["command_line_args"] = [
             str(argument) for argument in validated_options["command_line_args"]
         ]
         validated_options["submit_filename"] = str(validated_options["submit_filename"])
-        validated_options["job_folders_filename"] = str(
-            validated_options["job_folders_filename"]
-        )
         validated_options["submit_binary"] = str(validated_options["submit_binary"])
         return validated_options
 
@@ -1888,10 +2467,12 @@ def jobs_run(
     For the ``local_pool`` backend, ``number_of_workers`` controls how many
     child simulations can run concurrently. If fewer workers than jobs are
     used, the jobs are executed in several waves and each additional wave pays
-    the full overhead of starting and finalizing another Geant4 simulation. In
-    most practical local runs, ``number_of_workers`` should therefore be equal
-    to ``number_of_jobs``.
+    the full overhead of starting and finalizing another Geant4 simulation.
+    Default: all the jobs at the same time, but not more than the number of
+    cores of the computer divided by the number of threads of the simulation
+    (e.g. 200 jobs on a login node do not start at once).
     """
+    backend = JOBS_BACKEND_ALIASES.get(backend, backend)
     manifest_path, manifest = _load_jobs_manifest(split_path)
     split_root_folder = manifest_path.parent
     status_data = jobs_status(split_root_folder)
@@ -1928,15 +2509,21 @@ def jobs_run(
             skipped_completed_jobs.append(job_folder)
             continue
 
-        if execution_status.get("status") == "running" and allow_rerun_running is False:
-            running_jobs.append(job_folder.name)
-            continue
+        if (
+            execution_status.get("status") in ("running", "submitted")
+            and allow_rerun_running is False
+        ):
+            # a lost job (dead process) is run again
+            _, is_lost = get_job_last_news(job_folder, execution_status)
+            if execution_status.get("status") == "submitted" or not is_lost:
+                running_jobs.append(job_folder.name)
+                continue
 
         selected_job_folders.append(job_folder)
 
     if len(running_jobs) > 0:
         fatal(
-            "Some jobs are still marked as running: "
+            "Some jobs are still marked as running or submitted: "
             f"{', '.join(running_jobs)}. "
             "Relaunch with allow_rerun_running=True to override them."
         )
@@ -1977,7 +2564,31 @@ def jobs_run(
             raise GateJobsBackendError(
                 "detach=False is only supported for local jobs backends."
             )
+        _warn_if_slurm_cpus_differ_from_threads(
+            manifest_path, manifest, backend_options
+        )
         submission_summary = _submit_job_folders_to_slurm(
+            split_root_folder,
+            selected_job_folders,
+            backend_options,
+            len(skipped_completed_jobs),
+        )
+        return {
+            "backend": backend,
+            "manifest_path": str(manifest_path),
+            "campaign_dir": str(split_root_folder),
+            "submitted_jobs": len(selected_job_folders),
+            "skipped_completed_jobs": len(skipped_completed_jobs),
+            "campaign_process_pid": None,
+            **submission_summary,
+        }
+
+    if backend == "pbs":
+        if detach is False:
+            raise GateJobsBackendError(
+                "detach=False is only supported for local jobs backends."
+            )
+        submission_summary = _submit_job_folders_to_pbs(
             split_root_folder,
             selected_job_folders,
             backend_options,
@@ -1995,9 +2606,7 @@ def jobs_run(
 
     if backend in ("local_sequential", "local_pool"):
         if number_of_workers is None and backend == "local_pool":
-            number_of_workers = manifest.get(
-                "number_of_jobs", len(manifest.get("jobs", []))
-            )
+            number_of_workers = _get_default_number_of_workers(manifest_path, manifest)
         if number_of_workers is not None:
             try:
                 number_of_workers = int(number_of_workers)
@@ -2013,6 +2622,9 @@ def jobs_run(
             backend_options = {
                 "n_workers": number_of_workers,
             }
+        # waiting for a worker
+        for job_folder in selected_job_folders:
+            _mark_job_as_submitted(job_folder, backend)
 
         if detach is False:
             submitted_at = _now_isoformat()
@@ -2058,7 +2670,7 @@ def jobs_run(
             # This subprocess is only the campaign orchestrator. Backend-specific
             # job execution happens inside it, potentially with further worker
             # processes or per-job subprocesses depending on the backend.
-            target=_run_jobs_campaign,
+            target=_run_jobs_campaign_process,
             args=(
                 [str(job_folder) for job_folder in selected_job_folders],
                 backend,
@@ -2066,6 +2678,8 @@ def jobs_run(
             ),
         )
         campaign_process.start()
+        # kept to know, in this process, when the campaign is over (jobs_wait)
+        _campaign_processes[str(split_root_folder)] = campaign_process
 
         _write_jobs_backend_status(
             split_root_folder,
@@ -2092,6 +2706,198 @@ def jobs_run(
     raise GateJobsBackendError(f"Unknown jobs backend '{backend}'.")
 
 
+_campaign_processes = {}
+
+
+def jobs_wait(campaign_dir, progress_bar=True, poll_interval=0.5, timeout=None):
+    """Wait for the end of a local campaign launched by jobs_run() in this
+    process, with one progress bar for all the jobs (in a terminal only).
+    The campaign is over when its campaign process ends (or, for a campaign
+    launched elsewhere, when all the jobs are completed, failed or
+    interrupted). Return the final jobs_status().
+
+    On Control-C, the running jobs are marked as interrupted and
+    KeyboardInterrupt is raised again.
+    """
+    campaign_dir = Path(campaign_dir).resolve()
+    process = _campaign_processes.get(str(campaign_dir))
+    bar = None
+    if progress_bar and sys.stdout.isatty():
+        bar = CampaignProgressBar(campaign_dir)
+    start_time = time.perf_counter()
+    final_statuses = ("completed", "failed", "interrupted", "lost", "cancelled")
+    status_data = jobs_status(campaign_dir, check_inputs=False)
+    try:
+        while True:
+            if bar is not None:
+                bar.update(status_data)
+            if process is not None:
+                over = not process.is_alive()
+            else:
+                over = all(
+                    j.get("execution_status") in final_statuses
+                    for j in status_data["jobs"]
+                )
+            if over:
+                break
+            if timeout is not None and (time.perf_counter() - start_time) > timeout:
+                raise GateJobsBackendError(
+                    f"Timed out while waiting for the jobs in '{campaign_dir}'."
+                )
+            time.sleep(poll_interval)
+            status_data = jobs_status(campaign_dir, check_inputs=False)
+    except KeyboardInterrupt:
+        if bar is not None:
+            bar.close()
+        if process is not None:
+            # the campaign process also stops (same terminal): wait for it to
+            # terminate its pool of workers
+            process.join(timeout=30)
+            _campaign_processes.pop(str(campaign_dir), None)
+        _mark_running_jobs_as_interrupted(
+            [campaign_dir / j["folder_name"] for j in status_data["jobs"]]
+        )
+        raise
+    finally:
+        if bar is not None:
+            bar.close()
+    if process is not None:
+        process.join()
+        _campaign_processes.pop(str(campaign_dir), None)
+    # the campaign process may have ended before writing the status of the
+    # jobs it was running (e.g. killed): read it again
+    return jobs_status(campaign_dir, check_inputs=False)
+
+
+def _kill_process(pid):
+    """Terminate a process (SIGTERM; TerminateProcess on Windows). False if
+    there is no such process."""
+    try:
+        os.kill(int(pid), signal.SIGTERM)
+        return True
+    except (ProcessLookupError, PermissionError, OSError, ValueError):
+        return False
+
+
+def _mark_job_as_cancelled(job_folder, current):
+    _write_job_execution_status(
+        job_folder,
+        current,
+        backend=current.get("backend"),
+        status="cancelled",
+        submitted_at=current.get("submitted_at"),
+        started_at=current.get("started_at"),
+        finished_at=_now_isoformat(),
+        error_message="Cancelled by the user (opengate_jobs cancel).",
+        scheduler_job_id=current.get("scheduler_job_id"),
+    )
+
+
+def jobs_cancel(campaign_dir, backend_options=None):
+    """Cancel the jobs of a campaign that are submitted or running (also the
+    lost ones), for all the backends, and mark them 'cancelled' (run again by
+    jobs_run, like the failed jobs; the completed jobs are kept).
+
+    - slurm, pbs, htcondor: the cancel command of the scheduler (scancel,
+      qdel, condor_rm; 'cancel_binary' in backend_options) with the job ids
+      printed by the submit command (kept in job_execution_status.json). A
+      job without id (not printed) cannot be cancelled: listed.
+    - local backends: the campaign process is terminated (no new job), then
+      the process of each running job (its pid, on this computer only).
+
+    Return a summary: cancelled jobs, commands, warnings.
+    """
+    campaign_dir = Path(campaign_dir).resolve()
+    manifest_path, manifest = _load_jobs_manifest(campaign_dir)
+    backend_options = backend_options or {}
+    this_host = socket.gethostname()
+
+    # the jobs to cancel, per backend
+    targets = {}
+    for job_item in manifest.get("jobs", []):
+        job_folder = campaign_dir / job_item["folder_name"]
+        current = load_job_execution_status(job_folder)
+        if current is None or current.get("status") not in ("submitted", "running"):
+            continue
+        _, is_lost = get_job_last_news(job_folder, current)
+        backend = current.get("backend") or "unknown"
+        targets.setdefault(backend, []).append((job_folder, current, is_lost))
+
+    commands = []
+    warnings = []
+    for backend, jobs in targets.items():
+        if backend in JOBS_CANCEL_BINARIES:
+            ids = []
+            for job_folder, current, _ in jobs:
+                if current.get("scheduler_job_id"):
+                    ids.append(str(current["scheduler_job_id"]))
+                else:
+                    warnings.append(
+                        f"{job_folder.name}: no {backend} job id (not printed by "
+                        f"the submit command), cancel it with the scheduler."
+                    )
+            if len(ids) == 0:
+                continue
+            binary = backend_options.get("cancel_binary", JOBS_CANCEL_BINARIES[backend])
+            command = [str(binary)] + ids
+            commands.append(command)
+            try:
+                r = subprocess.run(command, capture_output=True, text=True, check=False)
+            except FileNotFoundError as error:
+                raise GateJobsBackendError(
+                    f"Cancel command not found: {binary} (backend {backend})."
+                ) from error
+            # e.g. a job already finished: its id is unknown to the scheduler
+            if r.returncode != 0:
+                warnings.append(
+                    f"{' '.join(command[:1])} returned {r.returncode}: "
+                    f"{(r.stderr or r.stdout).strip()}"
+                )
+        elif backend in LOCAL_JOBS_BACKENDS + ("local_cli",):
+            # first the campaign process: no new job is started
+            backend_status = load_jobs_backend_status(campaign_dir) or {}
+            pid = backend_status.get("campaign_process_pid")
+            if pid is not None and any(not lost for _, _, lost in jobs):
+                if _kill_process(pid):
+                    commands.append(["kill", str(pid)])
+            for job_folder, current, is_lost in jobs:
+                pid = current.get("pid")
+                # a lost job: its process is dead (and its pid maybe reused)
+                if pid is None or is_lost or current.get("status") != "running":
+                    continue
+                if current.get("hostname") not in (None, this_host):
+                    warnings.append(
+                        f"{job_folder.name}: running on {current.get('hostname')}, "
+                        f"not on this computer: not stopped."
+                    )
+                    continue
+                if _kill_process(pid):
+                    commands.append(["kill", str(pid)])
+        else:
+            warnings.append(
+                f"{len(jobs)} job(s) of the backend '{backend}': cannot be cancelled."
+            )
+
+    # mark them, unless they ended meanwhile
+    cancelled = []
+    for jobs in targets.values():
+        for job_folder, _, _ in jobs:
+            current = load_job_execution_status(job_folder)
+            if current is None or current.get("status") not in (
+                "submitted",
+                "running",
+            ):
+                continue
+            _mark_job_as_cancelled(job_folder, current)
+            cancelled.append(job_folder.name)
+    return {
+        "campaign_dir": str(campaign_dir),
+        "cancelled_jobs": sorted(cancelled),
+        "commands": commands,
+        "warnings": warnings,
+    }
+
+
 class SplitRunMergeController:
     """Local orchestration handle for split-run-merge workflows.
 
@@ -2106,7 +2912,7 @@ class SplitRunMergeController:
         simulation,
         campaign_dir=None,
         split_policy="split_in_time_total",
-        backend="local_pool",
+        backend=DEFAULT_LOCAL_JOBS_BACKEND,
         merge=True,
         cleanup=False,
     ):
@@ -2165,10 +2971,20 @@ class SplitRunMergeController:
         if latest_jobs_status is not None:
             execution_counts = latest_jobs_status.get("execution_counts", {})
             summary_counts = latest_jobs_status.get("summary_counts", {})
-            if execution_counts.get("failed", 0) > 0:
+            if execution_counts.get("failed", 0) + execution_counts.get("lost", 0) > 0:
                 return "failed"
-            if execution_counts.get("running", 0) > 0:
+            if (
+                execution_counts.get("running", 0)
+                + execution_counts.get("submitted", 0)
+                > 0
+            ):
                 return "running"
+            if (
+                execution_counts.get("interrupted", 0)
+                + execution_counts.get("cancelled", 0)
+                > 0
+            ):
+                return "interrupted"
             if execution_counts.get("completed", 0) > 0 and execution_counts.get(
                 "completed", 0
             ) == summary_counts.get("total", 0):
@@ -2188,7 +3004,7 @@ class SplitRunMergeController:
 
     def has_finished(self):
         self.refresh()
-        return self.stage in ("completed", "merged", "cleaned", "failed")
+        return self.stage in ("completed", "merged", "cleaned", "failed", "interrupted")
 
     def has_failed(self):
         self.refresh()
@@ -2228,6 +3044,9 @@ class SplitRunMergeController:
         try:
             run_options = dict(run_options)
             run_options.setdefault("backend", self.backend)
+            run_options["backend"] = JOBS_BACKEND_ALIASES.get(
+                run_options["backend"], run_options["backend"]
+            )
             if (
                 run_options["backend"] == "local_pool"
                 and "number_of_workers" not in run_options
@@ -2247,17 +3066,85 @@ class SplitRunMergeController:
         if self._campaign_dir is None:
             fatal("SplitRunMergeController.wait() requires split() to be called first.")
         start_time = time.perf_counter()
-        while True:
-            self.refresh()
-            if self.stage in ("completed", "failed", "merged", "cleaned"):
-                return self._status
-            if timeout is not None and (time.perf_counter() - start_time) > timeout:
-                error = GateJobsBackendError(
-                    f"Timed out while waiting for split jobs in '{self._campaign_dir}'."
-                )
-                self._set_error(error)
-                raise error
-            time.sleep(poll_interval)
+        # one progress bar for all the jobs, if the simulation asks for a
+        # progress bar (and only in a terminal)
+        progress_bar = None
+        if getattr(self.simulation, "progress_bar", False) and sys.stdout.isatty():
+            progress_bar = CampaignProgressBar(self._campaign_dir)
+        try:
+            while True:
+                self.refresh()
+                if progress_bar is not None:
+                    progress_bar.update(self._status.get("jobs_status"))
+                    if self.stage not in ("split", "submitted", "running"):
+                        progress_bar.close()
+                if self.stage == "failed":
+                    warning(
+                        f"Split jobs failed in '{self._campaign_dir}':\n"
+                        f"{self.format_failure_report()}"
+                    )
+                    return self._status
+                if self.stage in ("completed", "merged", "cleaned", "interrupted"):
+                    return self._status
+                if timeout is not None and (time.perf_counter() - start_time) > timeout:
+                    error = GateJobsBackendError(
+                        f"Timed out while waiting for split jobs in '{self._campaign_dir}':\n"
+                        f"{self.format_failure_report()}"
+                    )
+                    self._set_error(error)
+                    raise error
+                time.sleep(poll_interval)
+        except KeyboardInterrupt:
+            if progress_bar is not None:
+                progress_bar.close()
+            self._interrupted_by_user()
+        finally:
+            if progress_bar is not None:
+                progress_bar.close()
+
+    def _interrupted_by_user(self):
+        """Control-C while waiting for the jobs: report and exit (code 130).
+
+        The jobs stop at the same time (same terminal). The jobs still marked
+        as running are marked as interrupted (also done by the campaign
+        process, but it may already be gone). They can be run again with
+        jobs_run(campaign_dir), the completed jobs are kept.
+        """
+        job_folders = []
+        try:
+            with open(self.manifest_path, "r") as f:
+                manifest = load_json(f)
+            job_folders = [
+                self._campaign_dir / j["folder_name"] for j in manifest.get("jobs", [])
+            ]
+        except Exception:
+            pass
+        _mark_running_jobs_as_interrupted(job_folders)
+        self._stage = "interrupted"
+        counts = {}
+        try:
+            counts = jobs_status(self._campaign_dir, check_inputs=False).get(
+                "execution_counts", {}
+            )
+        except Exception:
+            pass
+        print(
+            f"\nJobs interrupted by the user (Control-C) in '{self._campaign_dir}': "
+            f"{counts.get('completed', 0)} completed, "
+            f"{counts.get('interrupted', 0)} interrupted. "
+            f"Run the remaining jobs with opengate.jobs_run('{self._campaign_dir}') "
+            f"(the completed jobs are kept)."
+        )
+        sys.exit(130)
+
+    def format_failure_report(self):
+        """Describe the child jobs that did not complete, with their error message."""
+        lines = []
+        if self._status.get("error") is not None:
+            lines.append(f"Controller error: {self._status['error']}")
+        if self._campaign_dir is not None and self.manifest_path.exists():
+            lines.append(format_jobs_failure_report(self._campaign_dir))
+        return "\n".join(lines)
 
     def merge(self, **merge_options):
         if self._campaign_dir is None:
@@ -2318,7 +3205,7 @@ class SplitRunMergeController:
 
         if wait_for_result:
             self.wait(poll_interval=poll_interval, timeout=timeout)
-            if self.stage == "failed":
+            if self.stage in ("failed", "interrupted"):
                 return self
             if merge_after_run:
                 self.merge(**(merge_options or {}))
@@ -2341,7 +3228,7 @@ def _get_master_simulation_paths_from_manifest(manifest_path, manifest):
     return master_simulation_path, resolved_simulation_path
 
 
-def _load_master_simulation_from_manifest(manifest_path, manifest):
+def _load_master_simulation_from_manifest(manifest_path, manifest, actors_only=False):
     master_simulation_path, resolved_simulation_path = (
         _get_master_simulation_paths_from_manifest(manifest_path, manifest)
     )
@@ -2360,7 +3247,7 @@ def _load_master_simulation_from_manifest(manifest_path, manifest):
             f"Master simulation file not found at '{preferred_simulation_path}'. "
             "Cannot initialize jobs merge."
         )
-    return create_sim_from_json(preferred_simulation_path)
+    return create_sim_from_json(preferred_simulation_path, actors_only=actors_only)
 
 
 def _collect_leaf_merge_sources(manifest_path, manifest):
@@ -2636,6 +3523,35 @@ class MergeContext:
         return StandardMergeContextView(self)
 
 
+def read_merged_from(folder):
+    """Content of merged_from.json of a merged folder (None if missing)"""
+    path = Path(folder) / MERGED_FROM_FILENAME
+    if not path.exists():
+        return None
+    try:
+        with open(path) as f:
+            return load_json(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _check_merge_output_dir(output_dir):
+    """The merged output goes to the output_dir of the simulation: it must be
+    possible to create it here. Not the case for a campaign moved from another
+    computer with an absolute output_dir (e.g. /lustre/... on a cluster)."""
+    output_dir = Path(output_dir)
+    existing = output_dir
+    while not existing.exists():
+        existing = existing.parent
+    if existing == Path(existing.anchor) or not os.access(existing, os.W_OK):
+        raise GateMergeError(
+            f"The output folder of the simulation, {output_dir}, cannot be "
+            f"created here (campaign moved from another computer?). Give the "
+            f"folder of the merged output (opengate_jobs merge -o, or "
+            f"to_path)."
+        )
+
+
 class JobsMergeManager:
     """Campaign-level orchestrator for merging split simulation results.
 
@@ -2664,6 +3580,9 @@ class JobsMergeManager:
         self.original_run_to_sources_map = {}
         self.child_simulations_by_job_id = {}
         self.remaining_local_runs_by_job_id = {}
+        # simulation of each job (actors only), loaded once for the planning
+        # and the merge coordinators
+        self._source_simulations_by_folder = {}
         self._merge_result = None
         self._total_merge_duration = None
         self._merge_start_time = None
@@ -2736,7 +3655,15 @@ class JobsMergeManager:
         reference_simulation = _load_master_simulation_from_manifest(
             self.manifest_path, self.manifest
         )
-        differences = self.master_simulation.compare_with(
+        # The reference is the resolved simulation of the campaign, which may
+        # contain helper actors added during the resolution (e.g. by the
+        # FluenceActor). The target is compared after the same resolution, done
+        # on a copy (the target simulation itself is not modified).
+        resolved_target = _clone_simulation_from_dictionary(
+            type(self.master_simulation), self.master_simulation.to_dictionary()
+        )
+        resolved_target.resolve_and_validate_config(context="merge_validation")
+        differences = resolved_target.compare_with(
             reference_simulation, mode="merge_target_compatibility"
         )
         if differences:
@@ -2750,8 +3677,9 @@ class JobsMergeManager:
 
     def prepare_target_simulation(self):
         if self.master_simulation is None:
+            # only the actors are merged: no volumes, physics, sources
             self.master_simulation = _load_master_simulation_from_manifest(
-                self.manifest_path, self.manifest
+                self.manifest_path, self.manifest, actors_only=True
             )
         else:
             if (
@@ -2763,7 +3691,22 @@ class JobsMergeManager:
 
         if self.output_dir_override is not None:
             self.master_simulation.output_dir = self.output_dir_override
+        else:
+            _check_merge_output_dir(self.master_simulation.get_output_path())
         return self.master_simulation
+
+    def load_source_simulation(self, source_info):
+        """The simulation of a job (actors only, output_dir in the job
+        folder), loaded once. source_info: 'simulation_path' and 'folder'."""
+        folder = str(source_info["folder"])
+        if folder not in self._source_simulations_by_folder:
+            simulation = create_sim_from_json(
+                source_info["simulation_path"], actors_only=True
+            )
+            simulation.simulation_dir = Path(folder)
+            simulation.output_dir = Path(folder) / "output"
+            self._source_simulations_by_folder[folder] = simulation
+        return self._source_simulations_by_folder[folder]
 
     def create_merge_context(self):
         self.merge_context = MergeContext()
@@ -2826,7 +3769,10 @@ class JobsMergeManager:
             }
         )
 
-        for source in self.leaf_sources:
+        bar = self._progress_bar(len(self.leaf_sources), "Reading the jobs")
+        for i, source in enumerate(self.leaf_sources):
+            if bar is not None:
+                bar.update(i)
             job_index = source["job_index"]
             merge_context.set_source_info(
                 job_index,
@@ -2841,9 +3787,7 @@ class JobsMergeManager:
                     ),
                 },
             )
-            child_simulation = create_sim_from_json(source["simulation_path"])
-            child_simulation.simulation_dir = source["folder"]
-            child_simulation.output_dir = Path(source["folder"]) / "output"
+            child_simulation = self.load_source_simulation(source)
             output_plans = child_simulation.plan_merge(mode=mode)
             for output_plan in output_plans:
                 merge_context.set_output_plan(
@@ -2860,17 +3804,26 @@ class JobsMergeManager:
                 job_id=source["job_id"],
                 source_simulation_id=source["metadata"].get("simulation_id"),
             )
+        if bar is not None:
+            bar.update(len(self.leaf_sources))
+            bar.close()
 
         self.standard_merge_coordinator = StandardMergeCoordinator()
         self.standard_merge_coordinator.configure_from_context(
             merge_context.get_standard_view(),
             self.master_simulation,
+            source_simulation_loader=self.load_source_simulation,
         )
         self.root_merge_coordinator = RootMergeCoordinator()
         self.root_merge_coordinator.configure_from_context(
             merge_context.get_root_view(),
             self.master_simulation,
+            source_simulation_loader=self.load_source_simulation,
         )
+        # one progress line per actor output during the merge
+        if self.options.get("progress"):
+            self.standard_merge_coordinator.progress_bar_factory = self._progress_bar
+            self.root_merge_coordinator.progress_bar_factory = self._progress_bar
         self.master_simulation.set_merge_coordinators(
             [
                 self.standard_merge_coordinator,
@@ -3064,7 +4017,13 @@ class JobsMergeManager:
                 "JobsMergeManager.finalize_merge() requires execute_merge() to have run first. "
                 "Call execute_merge() before finalize_merge(), or use merge()."
             )
+        bar = self._progress_bar(1, "Writing the merged output")
+        if bar is not None:
+            bar.update(0)
         self.master_simulation.finalize_merge()
+        if bar is not None:
+            bar.update(1)
+            bar.close()
         if self._execution_start_time is not None:
             self._execution_duration = time.perf_counter() - self._execution_start_time
         if self._merge_start_time is not None:
@@ -3107,7 +4066,118 @@ class JobsMergeManager:
             self.execute_merge()
         if self._merge_finalized is not True:
             self.finalize_merge()
+        self.write_merge_provenance()
+        # the simulations of the jobs are no longer needed (memory)
+        self._source_simulations_by_folder = {}
         return self._merge_result
+
+    def _progress_bar(self, total, label):
+        """Progress of the merge (option progress=True, e.g. opengate_jobs
+        merge): a bar in a terminal, one line at the end in a log file."""
+        if not self.options.get("progress"):
+            return None
+        return TerminalProgressBar(total, label, summary_line=True)
+
+    def get_merged_output_dir(self):
+        if self.output_dir_override is not None:
+            return Path(self.output_dir_override)
+        return Path(self.master_simulation.get_output_path())
+
+    def get_job_output_filenames(self):
+        """Names of the output files of one job (the merge writes the same
+        files in the merged folder)."""
+        if len(self.leaf_sources) == 0:
+            return []
+        simulation = self.load_source_simulation(self.leaf_sources[0])
+        folder = Path(simulation.get_output_path())
+        if not folder.is_dir():
+            return []
+        return sorted(
+            str(f.relative_to(folder)) for f in folder.rglob("*") if f.is_file()
+        )
+
+    def check_merged_output_dir(self):
+        """Reason not to merge into the merged output folder (None: ok): it
+        contains the merge of another campaign (merged_from.json with another
+        campaign folder and simulation id), or output files not written by a
+        merge of this campaign. The same campaign merged again (e.g. after
+        running the failed jobs, or split again) is ok."""
+        output_dir = self.get_merged_output_dir()
+        previous = read_merged_from(output_dir)
+        if previous is not None:
+            same_folder = previous.get("campaign_dir") == str(
+                Path(self.campaign_dir).resolve()
+            )
+            same_id = previous.get("simulation_id") == self.manifest.get(
+                "simulation_id"
+            )
+            if same_folder or same_id:
+                return None
+            return (
+                f"{output_dir} contains the merge of another campaign "
+                f"({previous.get('campaign_dir')}, merged at "
+                f"{previous.get('merged_at')})."
+            )
+        existing = [
+            f for f in self.get_job_output_filenames() if (output_dir / f).exists()
+        ]
+        if len(existing) > 0:
+            return (
+                f"{output_dir} already contains {len(existing)} output file(s) "
+                f"of the merge (e.g. {existing[0]}), not from a merge of this "
+                f"campaign."
+            )
+        return None
+
+    def write_merge_provenance(self):
+        """merged_from.json in the merged folder (campaign, simulation id,
+        jobs, events, date, opengate version), and the merge recorded in the
+        manifest of the campaign (shown by status)."""
+        output_dir = self.get_merged_output_dir()
+        events = 0
+        for source in self.leaf_sources:
+            progress = read_job_progress(source["folder"]) or {}
+            events += progress.get("generated_events") or 0
+        try:
+            opengate_version = importlib.metadata.version("opengate")
+        except Exception:
+            opengate_version = None
+        info = {
+            "campaign_dir": str(Path(self.campaign_dir).resolve()),
+            "simulation_id": self.manifest.get("simulation_id"),
+            "number_of_jobs": len(self.leaf_sources),
+            "generated_events": events,
+            "merged_at": _now_isoformat(),
+            "merge_duration_seconds": self.total_merge_duration,
+            "opengate_version": opengate_version,
+            "output_dir": str(output_dir.resolve()),
+        }
+        output_dir.mkdir(parents=True, exist_ok=True)
+        with open(output_dir / MERGED_FROM_FILENAME, "w") as f:
+            dump_json(info, f, indent=2)
+        try:
+            manifest = dict(self.manifest)
+            merges = list(manifest.get("merges", []))
+            merges.append(
+                {
+                    k: info[k]
+                    for k in (
+                        "output_dir",
+                        "merged_at",
+                        "number_of_jobs",
+                        "generated_events",
+                    )
+                }
+            )
+            manifest["merges"] = merges
+            tmp = Path(self.manifest_path).with_suffix(".json.tmp")
+            with open(tmp, "w") as f:
+                dump_json(manifest, f)
+            os.replace(tmp, self.manifest_path)
+            self.manifest = manifest
+        except OSError as e:
+            warning(f"The merge could not be recorded in the manifest: {e}")
+        return info
 
 
 def jobs_merge(
@@ -3225,7 +4295,7 @@ def print_jobs_merge_summary(
 from .base import (
     _get_user_info_options,
     find_all_gate_objects,
-    find_all_paths,
+    find_all_file_refs,
 )
 from .managers import create_sim_from_json
 
@@ -3243,7 +4313,9 @@ def _get_simulation_input_files_info(simulation):
                 continue
             options = _get_user_info_options(ui_name, class_name, class_module)
             if options.get("is_input_file") is True:
-                paths = find_all_paths(ui_value)
+                # same detection as the input files transferred to the jobs:
+                # a path can be given as a Path or as a str
+                paths = find_all_file_refs(ui_value)
                 for p in paths:
                     input_files_info.append(
                         {
@@ -3299,7 +4371,60 @@ def _format_bytes(size_bytes):
         return f"{val:.1f} GB"
 
 
-def jobs_status(campaign_dir):
+def format_jobs_failure_report(campaign_dir_or_status):
+    """Describe the child jobs of a campaign that did not complete.
+
+    For each such job, give its status and the error message (with traceback)
+    recorded by the job runner. A job still reported as 'running' while the
+    campaign is over usually means its process died without reporting, e.g.
+    after a native crash.
+    """
+    if isinstance(campaign_dir_or_status, dict):
+        status_data = campaign_dir_or_status
+    else:
+        status_data = jobs_status(campaign_dir_or_status, check_inputs=False)
+    lines = []
+    for job in status_data.get("jobs", []):
+        execution_status = job.get("execution_status")
+        if execution_status == "completed":
+            continue
+        folder = Path(status_data.get("campaign_dir", ".")) / str(
+            job.get("folder_name")
+        )
+        lines.append(f"Job {job.get('job_id')} [{execution_status}] in {folder}")
+        if (folder / JOB_LOG_FILENAME).exists():
+            lines.append(f"    Log: {folder / JOB_LOG_FILENAME}")
+        execution_status_data = job.get("execution_status_data") or {}
+        error_message = execution_status_data.get("error_message")
+        if error_message:
+            lines += ["    " + line for line in str(error_message).splitlines()]
+        elif execution_status is None:
+            lines.append("    The job has not started (no execution status file).")
+        elif execution_status == "running":
+            lines.append(
+                "    No error recorded: the job is still running, or its process "
+                "died without reporting (e.g. a native crash)."
+            )
+        elif execution_status == "lost":
+            lines.append(
+                "    No news for "
+                f"{_format_duration(job.get('seconds_since_last_news') or 0)}: its "
+                "process died without reporting (time limit, memory, native "
+                "crash). See the log of the scheduler."
+            )
+        scheduler_job_id = execution_status_data.get("scheduler_job_id")
+        if scheduler_job_id is not None:
+            lines.append(f"    Scheduler job id: {scheduler_job_id}")
+    if not lines:
+        return "All jobs completed."
+    return "\n".join(lines)
+
+
+def jobs_status(campaign_dir, check_inputs=True):
+    """Status of the jobs of a campaign. With check_inputs (slow: the
+    simulation of each job is created), the input files of each job are
+    checked and the size of the job folders is computed. Without, only the
+    manifest and the status files are read."""
     path = Path(campaign_dir).resolve()
     if path.is_dir() is False:
         fatal(
@@ -3326,7 +4451,7 @@ def jobs_status(campaign_dir):
     )
 
     master_input_files = []
-    if master_sim_file.exists():
+    if check_inputs and master_sim_file.exists():
         try:
             master_sim = create_sim_from_json(master_sim_file)
             master_input_files = _get_simulation_input_files_info(master_sim)
@@ -3355,6 +4480,7 @@ def jobs_status(campaign_dir):
             False if resolved_sim_file is None else resolved_sim_file.exists()
         ),
         "master_input_files": master_input_files,
+        "inputs_checked": check_inputs,
         "backend_status_filename": JOBS_BACKEND_STATUS_FILENAME,
         "backend_status_exists": False,
         "backend_status_data": None,
@@ -3367,10 +4493,14 @@ def jobs_status(campaign_dir):
             "missing_input_file": 0,
         },
         "execution_counts": {
+            "submitted": 0,
             "running": 0,
+            "lost": 0,
             "completed": 0,
             "failed": 0,
             "skipped": 0,
+            "interrupted": 0,
+            "cancelled": 0,
         },
     }
 
@@ -3394,8 +4524,16 @@ def jobs_status(campaign_dir):
 
         execution_status_data = load_job_execution_status(job_folder)
         execution_status = None
+        seconds_since_last_news = None
         if execution_status_data is not None:
             execution_status = execution_status_data.get("status")
+            if execution_status == "running":
+                # 'lost': running, but no news for too long (dead process)
+                seconds_since_last_news, is_lost = get_job_last_news(
+                    job_folder, execution_status_data
+                )
+                if is_lost:
+                    execution_status = "lost"
             if execution_status in status_data["execution_counts"]:
                 status_data["execution_counts"][execution_status] += 1
 
@@ -3407,7 +4545,7 @@ def jobs_status(campaign_dir):
 
         folder_size = 0
         has_symlink = False
-        if folder_exists:
+        if check_inputs and folder_exists:
             for item in job_folder.rglob("*"):
                 if item.is_symlink():
                     has_symlink = True
@@ -3418,39 +4556,51 @@ def jobs_status(campaign_dir):
                         pass
 
         missing_input_files = []
-        if folder_exists and metadata_exists and sim_exists:
+        input_check_error = None
+        # input files found for this job (path -> size), counted once
+        found_input_files = {}
+        if check_inputs and folder_exists and metadata_exists and sim_exists:
             try:
                 child_sim = create_sim_from_json(simulation_file)
                 job_input_files = _get_simulation_input_files_info(child_sim)
                 for info in job_input_files:
                     val_str = info["value"]
                     val_path = Path(val_str)
-                    file_found = (
-                        (job_folder / val_path.name).exists()
-                        or (
-                            not val_path.is_absolute()
-                            and (job_folder / val_path).exists()
-                        )
-                        or (
-                            val_path.is_absolute()
-                            and val_path.exists()
-                            and not metadata_exists
-                        )
+                    candidates = [job_folder / val_path.name]
+                    if not val_path.is_absolute():
+                        candidates.append(job_folder / val_path)
+                    found_path = next((c for c in candidates if c.exists()), None)
+                    file_found = found_path is not None or (
+                        val_path.is_absolute()
+                        and val_path.exists()
+                        and not metadata_exists
                     )
+                    if found_path is not None:
+                        try:
+                            found_input_files[found_path.resolve()] = (
+                                found_path.stat().st_size
+                            )
+                        except OSError:
+                            pass
 
                     if not file_found:
                         missing_input_files.append(
                             f"[{info['class_name']}] {info['object_name']} -> {info['attribute']}: {val_str}"
                         )
-            except Exception:
-                pass
+            except Exception as error:
+                # the input files cannot be checked (e.g. the job simulation
+                # cannot be read with this version of opengate): report it
+                input_check_error = f"{type(error).__name__}: {error}"
 
         if not folder_exists:
             job_status = "missing_folder"
+            warning(f"Job {folder_name}: missing job folder at '{job_folder}'")
         elif not metadata_exists:
             job_status = "missing_metadata"
+            warning(f"Job {folder_name}: missing metadata file at '{metadata_file}'")
         elif missing_input_files:
             job_status = "missing_input_file"
+            warning(f"Job {folder_name}: missing input files: {missing_input_files}")
         elif sim_exists:
             job_status = "ready"
         else:
@@ -3481,12 +4631,109 @@ def jobs_status(campaign_dir):
                 "original_run_indices": metadata.get("original_run_indices", []),
                 "folder_size_bytes": folder_size,
                 "folder_size_str": _format_bytes(folder_size),
+                "input_check_error": input_check_error,
+                "number_of_input_files": len(found_input_files),
+                "input_files_size_bytes": sum(found_input_files.values()),
+                "input_files_size_str": _format_bytes(sum(found_input_files.values())),
                 "input_mode": "linked" if has_symlink else "copied",
                 "execution_status_filename": JOB_EXECUTION_STATUS_FILENAME,
                 "execution_status_exists": execution_status_data is not None,
                 "execution_status": execution_status,
                 "execution_status_data": execution_status_data,
+                "seconds_since_last_news": seconds_since_last_news,
+                **_get_job_progress_info(
+                    job_folder, execution_status, execution_status_data
+                ),
             }
         )
 
+    status_data["progress"] = _get_campaign_progress(status_data["jobs"])
+    merges = manifest.get("merges", [])
+    status_data["last_merge"] = merges[-1] if len(merges) > 0 else None
     return status_data
+
+
+def _get_job_progress_info(job_folder, execution_status, execution_status_data):
+    """Fraction of the job done (generated / expected events, from
+    job_progress.json; 1 when completed), its number of events, and its
+    elapsed time (seconds, since its start; until its end when finished)."""
+    progress = read_job_progress(job_folder) if execution_status else None
+    generated = (progress or {}).get("generated_events") or 0
+    expected = (progress or {}).get("expected_events")
+    fraction = None
+    if execution_status == "completed":
+        fraction = 1.0
+    elif expected:
+        fraction = min(1.0, generated / expected)
+    elif execution_status in ("running", "lost"):
+        fraction = 0.0
+    elapsed = None
+    data = execution_status_data or {}
+    if execution_status in ("running", "lost", "completed", "failed"):
+        end = None
+        if data.get("finished_at") is not None:
+            try:
+                end = datetime.fromisoformat(data["finished_at"])
+            except ValueError:
+                pass
+        elapsed = _seconds_since(data.get("started_at"), now=end)
+    return {
+        "progress_fraction": fraction,
+        "generated_events": generated,
+        "elapsed_seconds": elapsed,
+    }
+
+
+def _get_campaign_progress(jobs):
+    """Progress of the campaign: fraction of the events (the jobs are
+    considered of equal size: split in time), number of events, and the
+    estimated times (seconds, None if unknown):
+    - job_duration: of one job, the mean of the completed jobs, or estimated
+      from the running jobs (elapsed / fraction, when > 5 % done);
+    - running_remaining: until the end of the running jobs (the longest);
+    - not_started: number of jobs not started (their start depends on the
+      queue of the scheduler)."""
+    n = len(jobs)
+    fraction = sum(j.get("progress_fraction") or 0.0 for j in jobs) / n if n else 0.0
+    events = sum(j.get("generated_events") or 0 for j in jobs)
+    completed = [
+        j["elapsed_seconds"]
+        for j in jobs
+        if j.get("execution_status") == "completed" and j.get("elapsed_seconds")
+    ]
+    running = [
+        j
+        for j in jobs
+        if j.get("execution_status") == "running"
+        and j.get("elapsed_seconds") is not None
+    ]
+    estimated = [
+        j["elapsed_seconds"] / j["progress_fraction"]
+        for j in running
+        if (j.get("progress_fraction") or 0) > 0.05
+    ]
+    job_duration = None
+    if completed:
+        job_duration = sum(completed) / len(completed)
+    elif estimated:
+        job_duration = sorted(estimated)[len(estimated) // 2]
+    running_remaining = None
+    for j in running:
+        f = j.get("progress_fraction") or 0
+        if f > 0.05:
+            r = j["elapsed_seconds"] * (1 - f) / f
+        elif job_duration is not None:
+            r = job_duration - j["elapsed_seconds"]
+        else:
+            continue
+        running_remaining = max(running_remaining or 0, r, 0)
+    return {
+        "fraction": fraction,
+        "generated_events": events,
+        "job_duration_seconds": job_duration,
+        "number_of_completed_durations": len(completed),
+        "running_remaining_seconds": running_remaining,
+        "not_started": sum(
+            1 for j in jobs if j.get("execution_status") in (None, "submitted")
+        ),
+    }

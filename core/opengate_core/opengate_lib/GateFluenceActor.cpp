@@ -19,8 +19,10 @@ G4Mutex SetPixelFluenceMutex = G4MUTEX_INITIALIZER;
 G4Mutex SetNbEventMutexFluence = G4MUTEX_INITIALIZER;
 
 GateFluenceActor::GateFluenceActor(py::dict &user_info)
-    : GateVActor(user_info, false) {
+    : GateVActor(user_info, true) {
   fNbOfEvent = 0;
+  // to know when a particle enters the attached volume
+  fTrackAttachedVolumeCrossing = true;
 }
 
 int GateFluenceActor::sub2ind(Image3DType::IndexType index3D) {
@@ -318,7 +320,9 @@ void GateFluenceActor::ScoreUncertainties(const Image3DType::IndexType &index,
 }
 
 void GateFluenceActor::SteppingAction(G4Step *step) {
-  if (step->GetPreStepPoint()->GetStepStatus() == fGeomBoundary) {
+  // Score the particles entering the attached volume (a boundary between two
+  // parts of the volume, e.g. voxels or daughters, is not an entry)
+  if (IsCurrentStepEnteringAttachedVolume()) {
     G4String lastProcessName;
     if (fSecondaries)
       lastProcessName = fLastProcessActor->GetLastProcess();

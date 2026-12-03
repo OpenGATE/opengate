@@ -1,22 +1,29 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+import json
 import pathlib
+from opengate.exception import warning
 from opengate.geometry.materials import HounsfieldUnit_to_material
 from opengate.image import get_translation_between_images_center, read_image_info
 from opengate.logger import INFO
 from opengate.managers import Simulation
-from opengate.sources.utility import set_source_energy_spectrum
-from opengate.utility import g4_best_unit, g4_units
+from opengate.sources.utility import DEFAULT_DATABASE, set_source_energy_spectrum
+import numpy as np
+import radionuclide_data as rd
+from opengate.utility import g4_best_unit, g4_units, get_data_folder
 
 
 def get_ion_z_a_e(rad):
     """
-    Parse a radionuclide specification into (Z, A, E).
+    Parse a radionuclide specification into (Z, A, E), E the excitation energy
+    of the ion in keV (0 for a ground state).
     Accepts:
       - Dictionary lookup: 'Lu177', 'Y90', 'In111', 'I131', 'Ac225', etc.
-      - Numeric format: '89 225', 'ion 89 225', '89, 225', '89-225', [89, 225]
+      - Numeric format: '89 225', 'ion 89 225', '89, 225', '89-225', [89, 225],
+        with the excitation energy (keV) as an optional third number
       - Element notation: 'Ac225', 'Ac-225', '225Ac', 'Tb161'
+      - Metastable states: 'Tc99m', 'Xe131m' (the level energy from the decay data)
     """
     rad_list = {
         "Lu177": {"Z": 71, "A": 177},
@@ -32,7 +39,7 @@ def get_ion_z_a_e(rad):
     if isinstance(rad, (list, tuple)):
         z = int(rad[0])
         a = int(rad[1])
-        e = int(rad[2]) if len(rad) > 2 else 0
+        e = float(rad[2]) if len(rad) > 2 else 0
         return z, a, e
 
     if not isinstance(rad, str):
@@ -46,18 +53,26 @@ def get_ion_z_a_e(rad):
         parts = rad_str.split()
         z = int(parts[1])
         a = int(parts[2])
-        e = int(parts[3]) if len(parts) > 3 else 0
+        e = float(parts[3]) if len(parts) > 3 else 0
         return z, a, e
 
     # Format: "89 225" or "89, 225" or "89-225"
     import re
 
-    m = re.match(r"^(\d+)[,\s_-]+(\d+)(?:[,\s_-]+(\d+))?$", rad_str)
+    m = re.match(r"^(\d+)[,\s_-]+(\d+)(?:[,\s_-]+([\d.]+))?$", rad_str)
     if m:
         z = int(m.group(1))
         a = int(m.group(2))
-        e = int(m.group(3)) if m.group(3) else 0
+        e = float(m.group(3)) if m.group(3) else 0
         return z, a, e
+
+    # Metastable state: "Tc99m", "Xe131m"
+    if re.match(r"^[a-zA-Z]+[-_]?\d+m\d*$", rad_str):
+        try:
+            info = rd.info(rad_str)
+        except rd.NotInDatabase as e:
+            raise ValueError(f"Unknown radionuclide '{rad}': {e}")
+        return info["Z"], info["A"], info["level_keV"]
 
     import opengate_core as g4
 
@@ -84,6 +99,70 @@ def get_ion_z_a_e(rad):
     raise ValueError(f"Cannot parse radionuclide name or ion definition '{rad}'")
 
 
+def get_lines(radionuclide, kinds, database, min_energy_keV=1.0):
+    """
+    The lines of several emission types of the radionuclide (database: a name or
+    a list, see opengate.sources.utility.get_spectrum),
+    sorted by energy: energies (Geant4 units) and weights (per decay), as lists.
+    A type the radionuclide does not emit is skipped.
+    The lines below min_energy_keV are skipped. ICRP 107 lists outer shell
+    X-rays and Auger electrons of a few tens of eV, more than one per decay
+    but a negligible part of the energy (0.08 % for Lu177); each one would
+    cost a Geant4 event, and Geant4 stops electrons below 1 keV at once.
+    """
+    energies, weights = [], []
+    for kind in kinds:
+        try:
+            t = rd.lines(radionuclide, kind, database)
+        except rd.NotInDatabase:
+            continue
+        for e, w in zip(t["energy_keV"], t["intensity"]):
+            if e >= min_energy_keV:
+                energies.append(e)
+                weights.append(w)
+    order = np.argsort(energies)
+    energies = list(np.array(energies, dtype=float)[order] * g4_units.keV)
+    weights = list(np.array(weights, dtype=float)[order])
+    return energies, weights
+
+
+def has_beta_spectrum(radionuclide, database):
+    """True if the database has a beta- spectrum of the radionuclide"""
+    try:
+        rd.spectrum_histogram(radionuclide, "beta-", database)
+    except rd.NotInDatabase:
+        return False
+    return True
+
+
+def add_ce_auger_source(
+    sim, beta_source, radionuclide, activity, database, min_energy_keV=1.0
+):
+    """
+    Add a voxel source of the conversion and Auger electrons of the radionuclide,
+    with the same image and position as beta_source. Their lines (per decay) come
+    from the database, without the lines below min_energy_keV: the source scales
+    the activity by their sum.
+    Return the source, or None if the radionuclide has no such electrons.
+    """
+    energies, weights = get_lines(
+        radionuclide, ("ce", "auger"), database, min_energy_keV
+    )
+    if not energies:
+        return None
+    source = sim.add_source("VoxelSource", "vox_ce_auger")
+    source.attached_to = beta_source.attached_to
+    source.particle = "e-"
+    source.activity = activity
+    source.image = beta_source.image
+    source.direction.type = "iso"
+    source.position.translation = beta_source.position.translation
+    source.energy.type = "spectrum_discrete"
+    source.energy.spectrum_energies = energies
+    source.energy.spectrum_weights = weights
+    return source
+
+
 def create_simulation(param):
     """
     param is dict with:
@@ -92,11 +171,29 @@ def create_simulation(param):
     - number_of_threads
     - ct_image
     - density_tolerance_gcm3
-    - table_mat
-    - table_density
+    - table_mat, table_density (optional): HU to material and density tables,
+      default: the Schneider 2000 tables shipped with opengate
     - verbose:
     - radionuclide
     - activity_bq
+    - database (optional, default ["ensdf", "icrp107"]): the decay data, a database
+      or a list tried in order ("ensdf", "icrp107", "ddep"), see
+      opengate.sources.utility.get_spectrum
+    - min_line_energy_keV (optional, default 1): in the "e-", "gamma" and
+      "gamma_tle" modes, the conversion and Auger electron lines and the gamma and
+      X-ray lines below this energy are skipped (see get_lines). A larger value
+      loses their energy.
+    - mode: "" (analog, the ion and its decay), "e-" (the beta spectrum, and the
+      conversion and Auger electrons in a second source), "gamma" or "gamma_tle"
+      (the gamma and X-ray lines)
+    - bremsstrahlung (optional, default True): in "e-" mode, create the bremsstrahlung
+      photons and score them with the track-length estimator (TLE). Otherwise, the
+      bremsstrahlung energy is deposited along the electron tracks.
+    - voxel_navigation (optional, default "auto"): navigation in the CT voxels,
+      "nested", "regular" or "auto". "auto": "regular" in "gamma_tle" mode (same
+      dose, about twice as efficient, the TLE deposit of a step is split among the
+      dose voxels it crosses), "nested" in the other modes (no gain for the
+      electrons, and the DoseActor puts the deposit of a step at one point).
     """
     # create the simulation
     sim = Simulation()
@@ -109,6 +206,18 @@ def create_simulation(param):
     sim.verbose_level = INFO
     param.output_folder = pathlib.Path(param.output_folder)
     sim.output_dir = param.output_folder
+
+    # decay data: a database or a list of databases (tried in order), recorded
+    # in dose_rate_param.json with the other parameters
+    if not param.get("database"):
+        param.database = DEFAULT_DATABASE
+    if param.get("min_line_energy_keV") is None:
+        param.min_line_energy_keV = 1.0
+    if param.get("verbose"):
+        print(f"Decay data of {param.radionuclide}: {param.database}")
+    param.output_folder.mkdir(parents=True, exist_ok=True)
+    with open(param.output_folder / "dose_rate_param.json", "w") as f:
+        json.dump(param.to_dict(), f, indent=2, default=str)
     sim.progress_bar = True
 
     # units
@@ -134,6 +243,12 @@ def create_simulation(param):
         ct = sim.add_volume("Image", "ct")
         ct.image = param.ct_image
         ct.material = "G4_AIR"  # material used by default
+        if not param.get("table_mat"):
+            param.table_mat = str(get_data_folder() / "Schneider2000MaterialsTable.txt")
+        if not param.get("table_density"):
+            param.table_density = str(
+                get_data_folder() / "Schneider2000DensitiesTable.txt"
+            )
         tol = param.density_tolerance_gcm3 * gcm3
         ct.voxel_materials, materials = HounsfieldUnit_to_material(
             sim, tol, param.table_mat, param.table_density
@@ -148,12 +263,13 @@ def create_simulation(param):
     # Activity source from an image
     source = sim.add_source("VoxelSource", "vox")
     source.attached_to = ct.name
-    source.particle = "ion"
-    z, a, e = get_ion_z_a_e(param.radionuclide)
-    source.ion.Z = z
-    source.ion.A = a
-    if e:
-        source.ion.E = e
+    if not param.get("mode"):
+        # analog: the ion (E: excitation energy, keV)
+        source.particle = "ion"
+        z, a, e = get_ion_z_a_e(param.radionuclide)
+        source.ion.Z = z
+        source.ion.A = a
+        source.ion.E = e * keV
     source.activity = param.activity_bq * Bq
     source.image = param.activity_image
     source.direction.type = "iso"
@@ -173,16 +289,87 @@ def create_simulation(param):
     if not hasattr(param, "mode") or param.mode is None:
         param.mode = ""
 
+    bremsstrahlung = getattr(param, "bremsstrahlung", True)
+    if bremsstrahlung is None:
+        bremsstrahlung = True
     if param.mode == "e-":
-        # electron source
+        # electron source: the beta spectrum (the source scales the activity by
+        # the integral of the spectrum, the betas per decay)
         source.particle = "e-"
-        set_source_energy_spectrum(source, param.radionuclide)
-        sim.physics_manager.set_production_cut("ct", "all", 1 * m)
+        if has_beta_spectrum(param.radionuclide, param.database):
+            set_source_energy_spectrum(source, param.radionuclide, param.database)
+            # and the conversion and Auger electrons: a second source
+            add_ce_auger_source(
+                sim,
+                source,
+                param.radionuclide,
+                param.activity_bq * Bq,
+                param.database,
+                param.min_line_energy_keV,
+            )
+        else:
+            # no beta (EC or IT only, e.g. In111, Xe131m): this source emits the
+            # conversion and Auger electrons (it scales the activity by their sum)
+            energies, weights = get_lines(
+                param.radionuclide,
+                ("ce", "auger"),
+                param.database,
+                param.min_line_energy_keV,
+            )
+            if not energies:
+                raise ValueError(
+                    f"{param.radionuclide}: no electrons (beta, ce, Auger)"
+                )
+            source.energy.type = "spectrum_discrete"
+            source.energy.spectrum_energies = energies
+            source.energy.spectrum_weights = weights
+        if bremsstrahlung:
+            # no secondary electrons, but the bremsstrahlung photons are created
+            # (scored with TLE, see below). Note: in a region, the "all" cut
+            # overrides the per-particle cuts, so it is unset first.
+            sim.physics_manager.set_production_cut("ct", "all", None)
+            sim.physics_manager.set_production_cut("ct", "electron", 1 * m)
+            sim.physics_manager.set_production_cut("ct", "positron", 1 * m)
+            sim.physics_manager.set_production_cut("ct", "gamma", 2 * mm)
+        else:
+            sim.physics_manager.set_production_cut("ct", "all", 1 * m)
     elif "gamma" in param.mode:
-        # gamma source
+        # photon source: the gamma and X-ray lines
         source.particle = "gamma"
-        set_source_energy_spectrum(source, param.radionuclide)
+        energies, weights = get_lines(
+            param.radionuclide,
+            ("gamma", "X"),
+            param.database,
+            param.min_line_energy_keV,
+        )
+        if not energies:
+            raise ValueError(f"{param.radionuclide}: no gamma or X-ray lines")
+        source.energy.type = "spectrum_discrete"
+        source.energy.spectrum_energies = energies
+        source.energy.spectrum_weights = weights
         sim.physics_manager.set_production_cut("ct", "all", 1 * m)
+
+    # navigation in the CT voxels
+    voxel_navigation = param.get("voxel_navigation") or "auto"
+    if voxel_navigation == "auto":
+        voxel_navigation = "regular" if param.mode == "gamma_tle" else "nested"
+    if voxel_navigation not in ("nested", "regular"):
+        raise ValueError(
+            f"voxel_navigation must be 'auto', 'nested' or 'regular', "
+            f"not '{voxel_navigation}'"
+        )
+    if voxel_navigation == "regular" and param.mode in ("", "gamma"):
+        # the DoseActor puts the deposit of a step at one point of the step,
+        # and a step may cross many voxels with the regular navigation
+        warning(
+            f"voxel_navigation 'regular' in mode '{param.mode or 'analog'}': the "
+            f"photon deposits are spread along steps that may cross many voxels. "
+            f"Use 'nested' (or 'auto') in this mode."
+        )
+    if not sim.visu:
+        ct.voxel_navigation = voxel_navigation
+        if param.verbose:
+            print(f"Voxel navigation in the CT: {voxel_navigation}")
 
     # add dose actor (get the same size as the source)
     source_info = read_image_info(param.activity_image)
@@ -191,6 +378,10 @@ def create_simulation(param):
         dose.tle_threshold_type = "energy"
         dose.tle_threshold = source.energy.spectrum_energies[-1]
         print(f"tle_threshold = {dose.tle_threshold/keV} keV")
+    elif param.mode == "e-" and bremsstrahlung:
+        # the electrons are scored as with the DoseActor, all photons (the
+        # bremsstrahlung) with the track-length estimator
+        dose = sim.add_actor("TLEDoseActor", "dose")
     else:
         dose = sim.add_actor("DoseActor", "dose")
     dose.output_filename = "output.mhd"

@@ -42,14 +42,29 @@ You can compare attributes (like Energy, Time, Position) using standard Python c
    # Energy filter
    f1 = F.KineticEnergy > 10 * MeV
 
-   # Position filter (X coordinate)
-   f2 = F.PostPosition_X < 0 * mm
+   # Deposited energy filter (e.g. do not store the steps without deposit)
+   f2 = F.TotalEnergyDeposit > 0
+
+   # Integer filter (primary particles only)
+   f3 = F.TrackID == 1
 
    # String/Particle filter
-   f3 = F.ParticleName == "proton"
+   f4 = F.ParticleName == "proton"
 
    # String "contains" filter (e.g., matches "proton", "anti_proton")
-   f4 = F.ParticleName.contains("proton")
+   f5 = F.ParticleName.contains("proton")
+
+The comparison follows the type of the attribute: ``F.TotalEnergyDeposit > 0``
+and ``F.TotalEnergyDeposit > 0.0`` are the same filter. Double, integer and
+string attributes can be used. A 3-vector attribute (e.g. ``PostPosition``,
+``PrePosition``, ``PreDirection``) cannot be compared as a whole, but one of
+its components can, with the ``_X``, ``_Y`` or ``_Z`` suffix (the same names
+as the branches of the ROOT output):
+
+.. code-block:: python
+
+    f = F.PostPosition_X < 0 * mm
+    f = (F.PostPosition_X < 0 * mm) & (F.PreDirection_Z > 0.9)
 
 Logical Combination
 ~~~~~~~~~~~~~~~~~~~
@@ -72,12 +87,13 @@ Available Attributes
 
 You can filter on any attribute available in the ``GateDigiAttributeManager`` (C++ class). Common attributes include:
 
-* ``KineticEnergy``, ``TotalEnergyDeposit``
-* ``GlobalTime``, ``LocalTime``
-* ``PostPosition_X``, ``PostPosition_Y``, ``PostPosition_Z``
-* ``PreDirection_X``, ``PreDirection_Y``, ``PreDirection_Z``
-* ``ParticleName``, ``CreatorProcess``
-* ``TrackID``, ``ParentID``, ``RunID``, ``EventID``
+* ``KineticEnergy``, ``PreKineticEnergy``, ``TotalEnergyDeposit`` (double)
+* ``GlobalTime``, ``LocalTime`` (double)
+* ``ParticleName``, ``TrackCreatorProcess``, ``ProcessDefinedStep``, ``TrackVolumeName`` (string)
+* ``TrackID``, ``ParentID``, ``RunID``, ``EventID``, ``PDGCode`` (integer)
+
+For vector attributes, such as positions and directions, use one component
+(``F.PostPosition_X``, ``F.PostPosition_Y``, ``F.PostPosition_Z``).
 
 Special Filters
 ---------------
