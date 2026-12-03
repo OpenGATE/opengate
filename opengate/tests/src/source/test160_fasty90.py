@@ -3,10 +3,10 @@
 
 import numpy as np
 import opengate as gate
-import opengate_core as g4
 from scipy.spatial.transform import Rotation
 import uproot
 
+from opengate.sources.fasty90 import get_fasty90_tables
 from opengate.tests import utility
 
 
@@ -110,7 +110,7 @@ def check_activity(output, tables, threads=1):
 
 if __name__ == "__main__":
     paths = utility.get_default_test_paths(__file__, output_folder="test160")
-    tables = g4.GateFastY90Kernel.GetTables()
+    tables = get_fasty90_tables().GetTables()
     check_fixed_count(paths.output / "single", 1, tables)
     check_activity(paths.output / "activity", tables)
     utility.test_ok(True)

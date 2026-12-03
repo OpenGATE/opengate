@@ -7,6 +7,7 @@ recursive-include opengate/tests/output_ref *
 recursive-include opengate/data *.txt
 recursive-include opengate/data *.xml
 recursive-include opengate/data *.json
+include opengate/data/fasty90/gate9_4_1_water.npz
 include opengate/tests/HEAD
 include VERSION
 # no local build or system files (e.g. from recursive-include opengate/contrib *)

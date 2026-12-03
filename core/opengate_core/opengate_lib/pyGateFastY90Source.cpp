@@ -10,6 +10,7 @@
 
 void init_GateFastY90Source(py::module &m) {
   py::class_<GateFastY90Source, GateVoxelSource>(m, "GateFastY90Source")
-      .def(py::init())
+      .def(py::init<std::shared_ptr<GateFastY90Tables>>(),
+           py::arg("tables").none(false))
       .def("InitializeUserInfo", &GateFastY90Source::InitializeUserInfo);
 }

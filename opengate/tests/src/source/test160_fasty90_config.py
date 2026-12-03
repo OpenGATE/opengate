@@ -123,16 +123,18 @@ class FastY90ConfigTests(unittest.TestCase):
     def test_centered_voxel_grid_and_activity_weights(self):
         source = self.source()
         # Two voxels along x, with a 1:3 activity ratio.
-        source._current_itk_image = itk.image_from_array(
-            np.array([[[1, 3]]], dtype=np.float32)
-        )
-        source._current_itk_image.SetSpacing([2, 4, 6])
-        source._current_itk_image.SetOrigin([100, 200, 300])
-        source._current_itk_image.SetDirection(
+        image = itk.image_from_array(np.array([[[1, 3]]], dtype=np.float32))
+        image.SetSpacing([2, 4, 6])
+        image.SetOrigin([100, 200, 300])
+        image.SetDirection(
             itk.matrix_from_array(
                 Rotation.from_euler("z", 90, degrees=True).as_matrix()
             )
         )
+        with tempfile.TemporaryDirectory() as directory:
+            filename = Path(directory) / "rotated.mha"
+            itk.imwrite(image, str(filename))
+            source.load_activity_image(filename)
         source.position.translation = [30, 40, 50]
         native = g4.GateVoxelSource()
         source.set_transform_from_user_info(native)
@@ -155,11 +157,13 @@ class FastY90ConfigTests(unittest.TestCase):
         ]:
             with self.subTest(values=values):
                 source = self.source()
-                source._current_itk_image = itk.image_from_array(
-                    values.astype(np.float32)
-                )
-                with self.assertRaisesRegex(Exception, "activity weights"):
-                    source.cumulative_distribution_functions(g4.GateVoxelSource())
+                with tempfile.TemporaryDirectory() as directory:
+                    filename = Path(directory) / "invalid.mha"
+                    itk.imwrite(
+                        itk.image_from_array(values.astype(np.float32)), str(filename)
+                    )
+                    with self.assertRaisesRegex(Exception, "activity weights"):
+                        source.load_activity_image(filename)
         source = self.source()
         source.g4_thread_sources = [g4.GateVoxelSource()]
         with tempfile.TemporaryDirectory() as directory:

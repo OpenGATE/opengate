@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-"""Check the installed kernel bindings against their compiled table distributions."""
+"""Check native FastY90 sampling against the bundled GATE 9.4.1 tables."""
 
 import unittest
+from hashlib import sha256
 
 import numpy as np
 import opengate_core as g4
+from opengate.sources.fasty90 import get_fasty90_tables
 
 
 class FastY90KernelTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tables = g4.GateFastY90Kernel.GetTables()
+        cls.native_tables = get_fasty90_tables()
+        cls.tables = cls.native_tables.GetTables()
 
     def sample(self, cutoff=0, positron_probability=3.186e-5, energy=0, p=None):
         if p is None:
             p = (np.arange(10001, dtype=float) + 0.5) / 10001
-        kernel = g4.GateFastY90Kernel(cutoff, positron_probability)
+        kernel = g4.GateFastY90Kernel(self.native_tables, cutoff, positron_probability)
         info = np.array(
             [
                 kernel.GetBremsstrahlungYield(),
@@ -39,12 +42,14 @@ class FastY90KernelTests(unittest.TestCase):
         return info, sampled
 
     def test_default_parameters(self):
-        kernel = g4.GateFastY90Kernel()
+        kernel = g4.GateFastY90Kernel(self.native_tables)
         total = self.tables["mEnergyTable"].sum()
         self.assertAlmostEqual(kernel.GetBremsstrahlungYield(), total)
         self.assertAlmostEqual(kernel.GetTotalYield(), total + 3.186e-5)
         self.assertEqual(kernel.GetEffectiveMinBremEnergy(), 0)
-        kernel = g4.GateFastY90Kernel(min_brem_energy=0.059, positron_probability=0)
+        kernel = g4.GateFastY90Kernel(
+            self.native_tables, min_brem_energy=0.059, positron_probability=0
+        )
         self.assertEqual(kernel.GetEffectiveMinBremEnergy(), 0.05)
         self.assertEqual(kernel.GetTotalYield(), kernel.GetBremsstrahlungYield())
 
@@ -56,16 +61,23 @@ class FastY90KernelTests(unittest.TestCase):
             "mPositronEnergyTable": (738,),
         }
         self.assertEqual(set(self.tables), set(shapes))
-        copies = g4.GateFastY90Kernel.GetTables()
+        copies = self.native_tables.GetTables()
         for name, shape in shapes.items():
             with self.subTest(table=name):
                 self.assertEqual(copies[name].shape, shape)
                 self.assertEqual(copies[name].dtype, np.dtype(np.float64))
                 copies[name].fill(-1)
-        fresh = g4.GateFastY90Kernel.GetTables()
+        fresh = self.native_tables.GetTables()
+        digest = sha256()
         for name in shapes:
             with self.subTest(table=name):
                 np.testing.assert_array_equal(fresh[name], self.tables[name])
+                digest.update(fresh[name].astype("<f8", copy=False).tobytes())
+        # Fingerprint of the original compiled tables in the order above.
+        self.assertEqual(
+            digest.hexdigest(),
+            "5e1eaae05defd75216d117bee8b9a939cc5b33138744bde5ed63f9785ee572aa",
+        )
 
     def test_energy_cutoffs_yields_and_branch_ratio(self):
         p = (np.arange(10001, dtype=float) + 0.5) / 10001
@@ -131,7 +143,9 @@ class FastY90KernelTests(unittest.TestCase):
         ]:
             with self.subTest(cutoff=cutoff, positron_probability=positron_probability):
                 with self.assertRaises(ValueError):
-                    g4.GateFastY90Kernel(cutoff, positron_probability)
+                    g4.GateFastY90Kernel(
+                        self.native_tables, cutoff, positron_probability
+                    )
 
 
 if __name__ == "__main__":

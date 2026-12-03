@@ -15,11 +15,16 @@
 #include <G4SystemOfUnits.hh>
 #include <Randomize.hh>
 #include <cmath>
+#include <utility>
+
+GateFastY90Source::GateFastY90Source(
+    std::shared_ptr<const GateFastY90Tables> tables)
+    : fTables(std::move(tables)) {}
 
 void GateFastY90Source::InitializeUserInfo(py::dict &user_info) {
-  fKernel = GateFastY90Kernel(DictGetDouble(user_info, "min_brem_energy") /
-                                  CLHEP::MeV,
-                              DictGetDouble(user_info, "positron_probability"));
+  fKernel.emplace(fTables,
+                  DictGetDouble(user_info, "min_brem_energy") / CLHEP::MeV,
+                  DictGetDouble(user_info, "positron_probability"));
   fUseImage = !user_info["image"].is_none();
   GateGenericSource::InitializeUserInfo(user_info);
   fPositronDefinition = G4ParticleTable::GetParticleTable()->FindParticle("e+");
@@ -28,7 +33,7 @@ void GateFastY90Source::InitializeUserInfo(py::dict &user_info) {
 
   // User activity and TAC values count decays. The native clock and event
   // estimates count transported emissions, exactly as GATE 9 GetNextTime.
-  const auto yield = fKernel.GetTotalYield();
+  const auto yield = fKernel->GetTotalYield();
   fActivity *= yield;
   fInitialActivity *= yield;
   for (auto &activity : fTAC_Activities)
@@ -63,18 +68,18 @@ void GateFastY90Source::GeneratePrimaries(G4Event *event,
   auto momentumDirection = radialDirection;
   auto *definition = fParticleDefinition;
   double energy;
-  if (fKernel.IsPositron(G4UniformRand())) {
+  if (fKernel->IsPositron(G4UniformRand())) {
     definition = fPositronDefinition;
-    energy = fKernel.SamplePositronEnergy(G4UniformRand()) * CLHEP::MeV;
+    energy = fKernel->SamplePositronEnergy(G4UniformRand()) * CLHEP::MeV;
   } else {
     const auto energyMeV =
-        fKernel.SampleBremsstrahlungEnergy(G4UniformRand(), G4UniformRand());
+        fKernel->SampleBremsstrahlungEnergy(G4UniformRand(), G4UniformRand());
     energy = energyMeV * CLHEP::MeV;
     const auto range =
-        fKernel.SampleRange(energyMeV, G4UniformRand(), G4UniformRand());
+        fKernel->SampleRange(energyMeV, G4UniformRand(), G4UniformRand());
     position += range * CLHEP::mm * radialDirection;
     const auto angle =
-        fKernel.SampleAngle(energyMeV, G4UniformRand(), G4UniformRand());
+        fKernel->SampleAngle(energyMeV, G4UniformRand(), G4UniformRand());
     const auto azimuth = CLHEP::twopi * G4UniformRand();
     // rotateUz supplies the local spherical basis used by GATE 9 PerturbVector.
     momentumDirection =

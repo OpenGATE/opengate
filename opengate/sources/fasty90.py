@@ -1,6 +1,7 @@
 """GATE 9 fastY90 water kernel with native GATE 10 emission sampling."""
 
 import math
+from functools import lru_cache
 
 import itk
 import numpy as np
@@ -11,7 +12,20 @@ from .voxelsources import VoxelSource
 from ..base import process_cls
 from ..exception import fatal
 from ..image import get_info_from_image, update_image_py_to_cpp
-from ..utility import ensure_filename_is_str, g4_units
+from ..utility import g4_units, get_data_folder
+
+
+@lru_cache(maxsize=1)
+def get_fasty90_tables():
+    """Load the bundled kernel once and share it across native sources."""
+    path = get_data_folder() / "fasty90" / "gate9_4_1_water.npz"
+    with np.load(path, allow_pickle=False) as tables:
+        return g4.GateFastY90Tables(
+            tables["mEnergyTable"],
+            tables["mRangeTable"],
+            tables["mAngleTable"],
+            tables["mPositronEnergyTable"],
+        )
 
 
 class FastY90Source(VoxelSource):
@@ -38,7 +52,7 @@ class FastY90Source(VoxelSource):
     }
 
     def create_g4_source(self):
-        return g4.GateFastY90Source()
+        return g4.GateFastY90Source(get_fasty90_tables())
 
     def resolve_and_validate_config(self, run_timing_intervals, context=None):
         if (
@@ -89,30 +103,25 @@ class FastY90Source(VoxelSource):
         )
 
     def initialize_g4_source(self, g4_source, run_timing_intervals):
-        if self.image is not None:
-            if self._current_itk_image is None:
-                self._current_itk_image = itk.imread(ensure_filename_is_str(self.image))
-            self.set_transform_from_user_info(g4_source)
-            self.cumulative_distribution_functions(g4_source)
-        GenericSource.initialize_g4_source(self, g4_source, run_timing_intervals)
+        if self.image is None:
+            GenericSource.initialize_g4_source(self, g4_source, run_timing_intervals)
+        else:
+            super().initialize_g4_source(g4_source, run_timing_intervals)
 
-    def cumulative_distribution_functions(self, g4_source):
-        # This also validates replacement images used by dynamic sources.
-        if self._cdf_x is None:
-            data = itk.array_from_image(self._current_itk_image)
-            total = data.sum(dtype=float)
-            if (
-                data.ndim != 3
-                or not np.isfinite(data).all()
-                or np.any(data < 0)
-                or not np.isfinite(total)
-                or total <= 0
-            ):
-                fatal(
-                    f"FastY90Source '{self.name}': image must contain finite, "
-                    "nonnegative 3D activity weights with a positive sum."
-                )
-        super().cumulative_distribution_functions(g4_source)
+    def _validate_activity_image(self, image, filename):
+        data = itk.array_view_from_image(image)
+        total = data.sum(dtype=float)
+        if (
+            data.ndim != 3
+            or not np.isfinite(data).all()
+            or np.any(data < 0)
+            or not np.isfinite(total)
+            or total <= 0
+        ):
+            fatal(
+                f"FastY90Source '{self.name}': image '{filename}' must contain "
+                "finite, nonnegative 3D activity weights with a positive sum."
+            )
 
 
 process_cls(FastY90Source)

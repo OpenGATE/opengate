@@ -10,9 +10,11 @@
 
 #include "GateFastY90Kernel.h"
 #include "GateVoxelSource.h"
+#include <optional>
 
 class GateFastY90Source : public GateVoxelSource {
 public:
+  explicit GateFastY90Source(std::shared_ptr<const GateFastY90Tables> tables);
   void InitializeUserInfo(py::dict &user_info) override;
   void PrepareNextRun() override;
   void GeneratePrimaries(G4Event *event,
@@ -22,7 +24,8 @@ protected:
   void InitializePosition(py::dict user_info) override;
 
 private:
-  GateFastY90Kernel fKernel;
+  std::shared_ptr<const GateFastY90Tables> fTables;
+  std::optional<GateFastY90Kernel> fKernel;
   G4ParticleDefinition *fPositronDefinition = nullptr;
   bool fUseImage = false;
 };
