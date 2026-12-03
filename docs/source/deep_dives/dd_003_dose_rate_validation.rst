@@ -687,7 +687,9 @@ How to reproduce
 The scripts are in `opengate/contrib/dose/deep_dive_003
 <https://github.com/OpenGATE/opengate/tree/master/opengate/contrib/dose/deep_dive_003>`_,
 with a readme, and the advanced test ``test158`` gives the same comparison.
-The patient data are those of :ref:`deep-dive-regular-navigation`, not
-distributed. The analog campaigns take about 60 to 100 CPU hours per
+The patient is that of :ref:`deep-dive-regular-navigation`; the images
+used here (anonymised CT, activity with the artificial lesions, VOIs) and
+the analog references can be downloaded (`data_dose_rate_p009.zip
+<https://www.creatis.insa-lyon.fr/~dsarrut/opengate_dose_rate_data/data_dose_rate_p009.zip>`_, 210 MB). The analog campaigns take about 60 to 100 CPU hours per
 radionuclide (2 mm), the VRT ones a few CPU hours; they ran on the CC-IN2P3
 cluster.

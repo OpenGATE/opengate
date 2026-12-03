@@ -2,7 +2,8 @@
 
 Scripts of the deep dive "Dose rate: the VRT modes against the analog decay"
 (readthedocs, section Deep dives). They are not tests: run them by hand. The
-patient data are not included. The advanced test `test158`
+patient images of the study (CT, activity with the lesions, VOIs) are in
+the data of the advanced test: https://www.creatis.insa-lyon.fr/~dsarrut/opengate_dose_rate_data/data_dose_rate_p009.zip. The advanced test `test158`
 (`opengate/tests/src/advanced_tests/dose_rate`) runs the same comparison
 from a stored reference.
 

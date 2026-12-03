@@ -7,19 +7,19 @@ Method and results: deep dive dd_003.
 
 ## Data
 
-The patient data (anonymised CT, activity, VOI) and the analog references
-are not public (patient data): ask the maintainers for a login, then
+The patient data (anonymised CT, activity, VOI) and the analog references:
 
-    wget --user <login> --ask-password https://www.creatis.insa-lyon.fr/~dsarrut/opengate_dose_rate_data/data_dose_rate_p009.zip
+    wget https://www.creatis.insa-lyon.fr/~dsarrut/opengate_dose_rate_data/data_dose_rate_p009.zip
     unzip data_dose_rate_p009.zip
 
 The folder `data_dose_rate_p009/` goes next to the tests, or set
 `OPENGATE_DOSE_RATE_DATA` to its path. It holds (about 210 MB):
 
 - `ct_native.mhd`: the CT (HU);
-- `activity_2mm.mhd`, `activity_4mm.mhd`: the activity (SPECT), with
-  artificial spherical lesions of 10, 20 and 40 mm in the liver, lungs and
-  spine, 10 times the local activity;
+- `activity_2mm.mhd`, `activity_4mm.mhd`: the activity (an FDG PET, used as
+  a realistic activity distribution), with artificial spherical lesions of
+  10, 20 and 40 mm in the liver, lungs and spine, 10 times the local
+  activity;
 - `voi_2mm.mhd`, `voi_4mm.mhd`: the VOI labels (organs, lesions);
   `data_info.json`: the labels and the lesions;
 - `reference_<rad>_<grid>.json`: the analog references (test158c), with the
