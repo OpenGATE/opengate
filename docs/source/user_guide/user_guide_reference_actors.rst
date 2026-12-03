@@ -600,12 +600,17 @@ By default, the PhaseSpaceActor stores information about particles entering the 
 
 If ``steps_to_store`` includes ``"exiting"`` and ``attached_to`` contains multiple volumes, the actor resolves the exit condition independently for each attached physical volume. This allows repeated volumes and attached volumes with different mothers to be handled consistently.
 
-The option “first” stores the particle information when it enters the volume to which the actor is attached for the first time. The variables to be used are the PrePosition, PreDirection, etc.
+The option “first” stores the first step of each particle in the volume to which the actor is attached: when it enters the volume for the first time, or when it is created inside the volume. The variables to be used are the PrePosition, PreDirection, etc.
 
-The option “entering” stores the particle information whenever it is at the boundary between the surrounding environment (world, another volume) and the volume to which the actor is attached. The variables to be used are the PrePosition, PreDirection, etc.
-For example: if a particle enters the volume only once, its information is stored only once; the option entering is equal to the option first. If a particle passes through a volume, performs n scattering outside of it, and re-enters the volume, its entry information will be stored n times. If a particle interacts with the volume interfaces without exiting the volume (e.g., the reflection of optical photons), the actor will store all instances when the particle is at the boundary (all reflections are stored).
+The option “entering” stores the particle information whenever it enters the volume to which the actor is attached, from the surrounding environment (world, another volume). The variables to be used are the PrePosition, PreDirection, etc. A boundary between two parts of the attached volume (e.g. two voxels of an ImageVolume, or a daughter volume) is not an entry, and a particle created inside the volume does not enter it. If a particle enters the volume only once, its information is stored only once: the option entering is then equal to the option first, for this particle. If a particle leaves the volume and comes back, each entry is stored. For optical photons, a reflection on the surface of the volume counts as an exit followed by an entry: all reflections are stored. The steps rejected by the filter of the actor are not stored, but they are still used to know if the particle is inside the volume.
 
 The option “exiting” stores the particle information whenever, starting from within the volume, it is at the boundary between the volume to which the actor is attached and the surrounding environment (world, another volume). The variables to be used are the PostPosition, PostDirection, etc. A particle exits the volume when the post-step point is no longer inside this copy of the volume, also when it leaves from a daughter volume (e.g. a voxel of an ImageVolume, with regular or nested navigation) or goes directly into a neighbouring volume. If the actor is attached to the world, "exiting" means leaving the world (world boundary).
+
+.. image:: ../figures/phsp_steps_to_store.png
+   :target: ../_images/phsp_steps_to_store.png
+   :alt: Steps stored by the PhaseSpaceActor (click to enlarge)
+
+**Figure 1.** Steps stored by the PhaseSpaceActor with ``steps_to_store`` = "entering", "exiting" and "first", in seven cases (a–g). A boundary between two parts of the attached volume (voxels in c, a daughter in d) is neither an entry nor an exit. Click on the figure to enlarge it.
 
 The option “all” stores the particle information for every step in the volume, including secondary particles generated in the volume. If you want to track all steps for both primary and secondary particles, use this option.
 

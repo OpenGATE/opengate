@@ -193,6 +193,7 @@ G4bool GateVActor::ProcessHits(G4Step *step, G4TouchableHistory *) {
 
     => so we decide to simplify and remove "touchable" in the following.
    */
+  PreFilterSteppingAction(step);
   if (fFilter != nullptr) {
     if (!fFilter->Accept(step))
       return true;

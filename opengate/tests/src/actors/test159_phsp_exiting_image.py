@@ -2,21 +2,25 @@
 # -*- coding: utf-8 -*-
 
 """
-PhaseSpaceActor with steps_to_store = "exiting" (issue #1301).
+PhaseSpaceActor with steps_to_store = "exiting" and "entering" (issue #1301).
 
-A volume in a vacuum world, with a 140 keV gamma source at its centre. Two
-phase spaces store the exiting steps: one attached to the volume, one
-attached to the world. In vacuum, a particle that leaves the (convex) volume
-goes straight to the world boundary, so both phase spaces must contain the
-same particles (EventID, TrackID).
-
-Three volumes, where the particle never exits from the attached physical
-volume itself but from one of its daughters:
-- an image with voxel_navigation = "regular" (exits from a voxel);
-- an image with voxel_navigation = "nested" (exits from a replica);
+A volume in a vacuum world. Three volumes, where a particle crosses
+boundaries between parts of the attached volume (and may leave from one of
+them):
+- an image with voxel_navigation = "regular" (voxels);
+- an image with voxel_navigation = "nested" (replicas);
 - a box with a daughter box that touches one of its faces.
-The phase space attached to the world checks that "exiting" works for the
-world (the world boundary).
+
+"exiting": a 140 keV gamma source at the centre of the volume. In vacuum, a
+particle that leaves the (convex) volume goes straight to the world
+boundary, so the phase space attached to the volume and the one attached to
+the world (exiting = world boundary) must contain the same particles
+(EventID, TrackID).
+
+"entering": a 140 keV gamma beam from outside, focused on the centre. In
+vacuum, each primary enters the volume exactly once and no secondary enters
+(they are created inside): the "entering" phase space must contain each
+primary once, the boundaries inside the volume must not count.
 """
 
 import numpy as np
@@ -39,7 +43,7 @@ def create_image(filename):
     itk.imwrite(img, str(filename))
 
 
-def run(paths, mode, n):
+def run(paths, mode, source_location, n):
     sim = gate.Simulation()
     sim.output_dir = paths.output
     sim.random_seed = 123456
@@ -70,41 +74,78 @@ def run(paths, mode, n):
     source = sim.add_source("GenericSource", "src")
     source.particle = "gamma"
     source.energy.mono = 140 * keV
-    source.position.type = "point"
-    source.direction.type = "iso"
     source.number_of_primaries = n
+    if source_location == "inside":
+        source.position.type = "point"
+        source.direction.type = "iso"
+    else:
+        # a beam from the -x side, focused on the centre of the volume
+        source.position.type = "sphere"
+        source.position.radius = 20 * mm
+        source.position.translation = [-150 * mm, 0, 0]
+        source.direction.type = "focused"
+        source.direction.focus_point = [0, 0, 0]
 
+    attributes = ["EventID", "TrackID", "ParentID"]
+    if source_location == "inside":
+        actors = {"vol": (vol.name, "exiting"), "world": ("world", "exiting")}
+    else:
+        actors = {"vol": (vol.name, "entering"), "first": (vol.name, "first")}
     phsps = {}
-    for name in [vol.name, "world"]:
-        ps = sim.add_actor("PhaseSpaceActor", f"phsp_{name}")
-        ps.attached_to = name
-        ps.steps_to_store = "exiting"
-        ps.attributes = ["EventID", "TrackID", "KineticEnergy"]
-        ps.output_filename = f"test159_{mode}_{name}.root"
-        phsps[name] = ps
+    for k, (attached_to, steps) in actors.items():
+        ps = sim.add_actor("PhaseSpaceActor", f"phsp_{k}")
+        ps.attached_to = attached_to
+        ps.steps_to_store = steps
+        ps.attributes = attributes
+        ps.output_filename = f"test159_{mode}_{source_location}_{k}.root"
+        phsps[k] = ps
 
-    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     sim.physics_manager.physics_list_name = "G4EmStandardPhysics_option4"
     sim.run(start_new_process=True)
-    print(stats)
 
-    # read the two phase spaces
-    keys = {}
-    for name, ps in phsps.items():
+    # read the phase spaces
+    data = {}
+    for k, ps in phsps.items():
         tree = uproot.open(ps.get_output_path())[ps.name]
-        a = tree.arrays(library="np")
-        keys[name] = set(zip(a["EventID"].tolist(), a["TrackID"].tolist()))
-        print(f"{mode:8s} {ps.name:12s} exiting steps: {tree.num_entries}")
+        data[k] = tree.arrays(library="np")
+        print(
+            f"{mode:8s} {source_location:8s} {ps.name:12s} {ps.steps_to_store:8s} "
+            f"entries: {tree.num_entries}"
+        )
 
-    is_ok = len(keys[vol.name]) > 0.5 * n
+    def keys(a, mask=None):
+        e, t = a["EventID"], a["TrackID"]
+        if mask is not None:
+            e, t = e[mask], t[mask]
+        return set(zip(e.tolist(), t.tolist()))
+
+    name = f"{mode} (source {source_location})"
+    if source_location == "inside":
+        k_vol, k_world = keys(data["vol"]), keys(data["world"])
+        is_ok = len(k_vol) > 0.5 * n
+        utility.print_test(
+            is_ok, f"{name}: some particles exit the volume ({len(k_vol)})"
+        )
+        b = k_vol == k_world
+        utility.print_test(
+            b,
+            f"{name}: same particles exiting the volume and the world "
+            f"({len(k_vol)} vs {len(k_world)})",
+        )
+        return is_ok and b
+
+    ent, first = data["vol"], data["first"]
+    n_ent = len(ent["EventID"])
+    is_ok = n_ent == n
     utility.print_test(
-        is_ok, f"{mode}: some particles exit the volume ({len(keys[vol.name])})"
+        is_ok, f"{name}: one 'entering' step per primary ({n_ent} vs {n})"
     )
-    b = keys[vol.name] == keys["world"]
+    b = np.all(ent["ParentID"] == 0)
+    utility.print_test(b, f"{name}: no secondary is 'entering'")
+    is_ok = is_ok and b
+    b = keys(ent) == keys(first, first["ParentID"] == 0)
     utility.print_test(
-        b,
-        f"{mode}: same particles exiting the volume and the world "
-        f"({len(keys[vol.name])} vs {len(keys['world'])})",
+        b, f"{name}: 'entering' = 'first' for the primaries ({len(keys(ent))})"
     )
     return is_ok and b
 
@@ -115,7 +156,8 @@ def main():
     n = 2000
     is_ok = True
     for mode in ["regular", "nested", "box"]:
-        is_ok = run(paths, mode, n) and is_ok
+        for source_location in ["inside", "outside"]:
+            is_ok = run(paths, mode, source_location, n) and is_ok
     utility.test_ok(is_ok)
 
 

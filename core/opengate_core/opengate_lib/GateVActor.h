@@ -114,6 +114,11 @@ public:
   // Called every FillHits, should be overloaded
   virtual void SteppingAction(G4Step *) {}
 
+  // Called every FillHits, before the filter (so for all the steps in the
+  // volume). For actors that must follow the tracks, e.g. to know if a step
+  // enters the attached volume.
+  virtual void PreFilterSteppingAction(G4Step *) {}
+
   void SetOutputPath(const std::string &outputName,
                      const std::string &outputPath);
 
