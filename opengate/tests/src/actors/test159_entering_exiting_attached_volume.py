@@ -27,7 +27,6 @@ number of primaries.
 """
 
 import multiprocessing
-from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import itk
 import uproot
@@ -180,11 +179,9 @@ def main():
         for loc in ["inside", "outside"]
     ]
     ctx = multiprocessing.get_context("spawn")
-    with ProcessPoolExecutor(
-        max_workers=3, mp_context=ctx, max_tasks_per_child=1
-    ) as pool:
-        futures = [pool.submit(run, paths, m, loc, n) for m, loc in configs]
-        results = [f.result() for f in futures]
+    # one new process per simulation (maxtasksperchild=1)
+    with ctx.Pool(processes=3, maxtasksperchild=1) as pool:
+        results = pool.starmap(run, [(paths, m, loc, n) for m, loc in configs])
     utility.test_ok(all(results))
 
 
