@@ -126,13 +126,8 @@ class FastY90ConfigTests(unittest.TestCase):
         image = itk.image_from_array(np.array([[[1, 3]]], dtype=np.float32))
         image.SetSpacing([2, 4, 6])
         image.SetOrigin([100, 200, 300])
-        image.SetDirection(
-            itk.matrix_from_array(
-                Rotation.from_euler("z", 90, degrees=True).as_matrix()
-            )
-        )
         with tempfile.TemporaryDirectory() as directory:
-            filename = Path(directory) / "rotated.mha"
+            filename = Path(directory) / "activity.mha"
             itk.imwrite(image, str(filename))
             source.load_activity_image(filename)
         source.position.translation = [30, 40, 50]
@@ -146,6 +141,25 @@ class FastY90ConfigTests(unittest.TestCase):
         self.assertTrue(np.all(np.abs(points) <= [2, 2, 3]))
         self.assertLess(abs(np.mean(points[:, 0] >= 0) - 0.75), 0.02)
         self.assertLess(abs(points[:, 0].mean() - 0.5), 0.05)
+
+    def test_rejects_rotated_initial_and_replacement_images(self):
+        source = self.source()
+        image = itk.image_from_array(np.ones((1, 1, 2), dtype=np.float32))
+        image.SetDirection(
+            itk.matrix_from_array(
+                Rotation.from_euler("z", 90, degrees=True).as_matrix()
+            )
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            filename = Path(directory) / "rotated.mha"
+            itk.imwrite(image, str(filename))
+            for load_image in (
+                source.load_activity_image,
+                source.update_activity_image,
+            ):
+                with self.subTest(load_image=load_image.__name__):
+                    with self.assertRaisesRegex(Exception, "direction matrix"):
+                        load_image(filename)
 
     def test_rejects_invalid_initial_and_replacement_images(self):
         for values in [

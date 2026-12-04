@@ -109,6 +109,7 @@ class FastY90Source(VoxelSource):
             super().initialize_g4_source(g4_source, run_timing_intervals)
 
     def _validate_activity_image(self, image, filename):
+        super()._validate_activity_image(image, filename)
         data = itk.array_view_from_image(image)
         total = data.sum(dtype=float)
         if (
