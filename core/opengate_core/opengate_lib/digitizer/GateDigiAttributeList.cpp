@@ -252,6 +252,17 @@ void GateDigiAttributeManager::InitializeAllDigiAttributes() {
         theTouchable->GetHistory()->GetTopTransform().ApplyPointTransform(pos);
         att->Fill3Value(pos);
       });
+  DefineDigiAttribute(
+      // Post-step position in the frame of the parent (module) volume.
+      "PostPositionLocalModule", '3', FILLF {
+        const auto *theTouchable = step->GetPreStepPoint()->GetTouchable();
+        auto pos = step->GetPostStepPoint()->GetPosition();
+        const auto depth = theTouchable->GetHistoryDepth();
+        const auto parentIdx = (depth >= 1) ? (G4int)depth - 1 : 0;
+        theTouchable->GetHistory()->GetTransform(parentIdx).ApplyPointTransform(
+            pos);
+        att->Fill3Value(pos);
+      });
 
   DefineDigiAttribute(
       "EventPosition", '3', FILLFS {
