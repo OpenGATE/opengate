@@ -19,13 +19,16 @@ import opengate.tests.utility as tu
 from test162_generative_bundle_helpers import TORCH_AVAILABLE
 from test163_pooled_helpers import PATHS_FOLDER, read_tree
 
-if __name__ == "__main__":
+
+# the test runner takes only one dependency, step1 has none and runs in the
+# first round as well
+def main(dependency="test163_pooled_step2_pooled.py"):
     paths = tu.get_default_test_paths(__file__, output_folder=PATHS_FOLDER)
 
     if not TORCH_AVAILABLE:
         print("torch is not installed, skipping test163 (nothing to check).")
         tu.test_ok(True)
-        raise SystemExit(0)
+        return
 
     per_hit_path = paths.output / "per_hit.root"
     pooled_path = paths.output / "pooled.root"
@@ -33,7 +36,7 @@ if __name__ == "__main__":
         if not p.exists():
             print(f"FAIL: {p} is missing, run steps 1 and 2 first")
             tu.test_ok(False)
-            raise SystemExit(0)
+            return
 
     per_hit = read_tree(per_hit_path)
     pooled = read_tree(pooled_path)
@@ -68,3 +71,7 @@ if __name__ == "__main__":
                 print(f"OK: {name} is identical")
 
     tu.test_ok(is_ok)
+
+
+if __name__ == "__main__":
+    main()
