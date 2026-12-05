@@ -30,6 +30,11 @@ GateVActor::GateVActor(py::dict &user_info, bool MT_ready)
 
 GateVActor::~GateVActor() = default;
 
+bool &GateVActor::HitInEventFlag() {
+  static G4ThreadLocal bool flag = true;
+  return flag;
+}
+
 void GateVActor::InitializeCpp() {
   GateActorManager::AddActor(this);
   // Complain if the actor is not (yet) ready for multi-threading

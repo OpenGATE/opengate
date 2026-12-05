@@ -28,3 +28,17 @@ Multithreaded (MT) Initialization Sequence
 7. ``actor_engine.register_actions()`` (Python): Binds the Python actor to the newly created, thread-local Geant4 action lists.
 8. ``PreUserTrackingAction()`` (C++): OpenGATE's mandatory MT hook to force tracking initialization (since Geant4 skips native ``StartTracking`` for MT biasing operators).
 9. ``StartTracking()`` (C++): Triggered by ``PreUserTrackingAction``. Lazy-initializes the thread-local caches (``threadLocalData.Get()``), instantiates the thread-local operations, and resets flags.
+
+
+Per-event actions of the digitizer actors
+-----------------------------------------
+
+Every actor with a ``BeginOfEventAction`` or an ``EndOfEventAction`` is called at each event by ``GateEventAction``. In a detector simulation, most events never reach the detector, but each digitizer actor is still called twice per event. These calls do nothing when there is no hit, but they cost time (thread-local lookups in the digi collections), up to a third of the event loop with tens of digitizer actors.
+
+So each actor declares a ``fEventActionsPolicy`` (``GateVActor.h``):
+
+- ``kAlwaysCallEventActions`` (default): always called.
+- ``kSkipEventActionsWithoutHit``: the event actions only process the digi of the current event (hits collection, adder, readout, blurring, spatial blurring, efficiency, charge induction, energy windows, projection). ``EndOfEventAction`` is skipped when no digi was filled in the event, ``BeginOfEventAction`` when none was filled in the previous event.
+- ``kNeverSkipEventActions``: the actor keeps digi across events and may output digi in an event without hit (pileup, dead time, coincidence sorter). If one such actor is present, no actor is skipped.
+
+A per-thread flag (``GateVActor::HitInEventFlag()``) is set when a digi collection is filled from a step (``GateDigiCollection::FillHits``) or with an empty value, read and reset by ``GateEventAction`` at the start of each event, and set at the start of each run. A new digitizer actor keeps the default policy unless its event actions do nothing without a digi of the current event.

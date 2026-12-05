@@ -15,6 +15,8 @@ GateDigitizerDeadTimeActor::GateDigitizerDeadTimeActor(py::dict &user_info)
     : GateVDigitizerWithOutputActor(user_info, true) {
   fActions.insert("EndOfEventAction");
   fActions.insert("EndOfRunAction");
+  // keeps digi across events
+  fEventActionsPolicy = GateVActor::kNeverSkipEventActions;
 }
 
 GateDigitizerDeadTimeActor::~GateDigitizerDeadTimeActor() = default;

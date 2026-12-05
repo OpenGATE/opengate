@@ -18,6 +18,8 @@ GateDigitizerAdderActor::GateDigitizerAdderActor(py::dict &user_info)
     : GateVDigitizerWithOutputActor(user_info, true) {
   // actions (in addition to the ones in GateVDigitizerWithOutputActor)
   fActions.insert("EndOfEventAction");
+  // the event actions only process the digi of the current event
+  fEventActionsPolicy = GateVActor::kSkipEventActionsWithoutHit;
   fGroupVolumeDepth = -1;
   fPolicy = AdderPolicy::EnergyWinnerPosition;
   fTimeDifferenceFlag = false;
