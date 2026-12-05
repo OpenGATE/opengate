@@ -7,6 +7,7 @@
 
 #include "GateDigiCollection.h"
 #include "../GateHelpers.h"
+#include "../GateVActor.h"
 #include "GateDigiAttributeManager.h"
 #include "GateDigiCollectionIterator.h"
 #include "GateDigiCollectionsRootManager.h"
@@ -202,12 +203,16 @@ void GateDigiCollection::InitDigiAttributesFromCopy(
 }
 
 void GateDigiCollection::FillHits(G4Step *step) {
+  // a hit is created: the digitizer event actions of this event (and of the
+  // next one) must be called (see GateEventAction)
+  GateVActor::HitInEventFlag() = true;
   for (auto *att : fDigiAttributes) {
     att->ProcessHits(step);
   }
 }
 
 void GateDigiCollection::FillDigiWithEmptyValue() {
+  GateVActor::HitInEventFlag() = true;
   for (auto *att : fDigiAttributes) {
     att->FillDigiWithEmptyValue();
   }

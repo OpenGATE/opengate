@@ -29,6 +29,9 @@ void GateRunAction::RegisterActor(GateVActor *actor) {
 }
 
 void GateRunAction::BeginOfRunAction(const G4Run *run) {
+  // the digitizer actors are called at the first event of each run (see
+  // GateEventAction)
+  GateVActor::HitInEventFlag() = true;
   // The map should be reset each run because of the motion can change the
   // touchable properties
   GateUniqueVolumeIDManager::Clear();

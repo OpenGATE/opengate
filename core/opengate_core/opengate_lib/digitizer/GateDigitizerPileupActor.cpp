@@ -16,6 +16,8 @@ GateDigitizerPileupActor::GateDigitizerPileupActor(py::dict &user_info)
     : GateVDigitizerWithOutputActor(user_info, true) {
   fActions.insert("EndOfEventAction");
   fActions.insert("EndOfRunAction");
+  // keeps digi across events (no skip)
+  fEventActionsPolicy = GateVActor::kKeepsDigiAcrossEvents;
 }
 
 GateDigitizerPileupActor::~GateDigitizerPileupActor() = default;

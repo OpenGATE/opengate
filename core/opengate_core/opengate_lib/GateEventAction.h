@@ -30,6 +30,13 @@ public:
 protected:
   std::vector<GateVActor *> fBeginOfEventAction_actors;
   std::vector<GateVActor *> fEndOfEventAction_actors;
+
+  // The actors with kSkipEventActionsWithoutHit are not called when the
+  // event (End) or the previous event (Begin) had no hit. Disabled if one
+  // actor has kNeverSkipEventActions.
+  bool fSkipEnabled = true;
+  // this thread's GateVActor::HitInEventFlag (set at the first event)
+  bool *fHitInEventFlag = nullptr;
 };
 
 #endif // GateEventAction_h

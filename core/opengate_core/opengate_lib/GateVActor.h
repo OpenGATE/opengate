@@ -199,6 +199,27 @@ public:
   // Can be set either on cpp or py side
   std::set<std::string> fActions;
 
+  // Per-event actions when the event has no digitizer hit. Most events of a
+  // detector simulation never reach the detector, but each digitizer actor
+  // is called at the start and end of every event.
+  enum EventActionsPolicy {
+    // always called (default)
+    kAlwaysCallEventActions,
+    // Begin/EndOfEventAction only process the digi of the current event:
+    // they do nothing when there is no hit, so they may be skipped (default
+    // of GateVDigitizerWithOutputActor)
+    kSkipEventActionsWithoutHit,
+    // keeps digi across events (time sorting, pileup, dead time...): may
+    // output digi in an event without hit, so no actor may be skipped
+    kKeepsDigiAcrossEvents
+  };
+  EventActionsPolicy fEventActionsPolicy = kAlwaysCallEventActions;
+
+  // Per-thread flag: set when a hits collection actor gets a step (a hit may
+  // be created); read and reset by GateEventAction at the start of each
+  // event; set at the start of each run.
+  static bool &HitInEventFlag();
+
   // Name of the mother volume (logical volume)
   std::string fAttachedToVolumeName;
   std::string fAttachedToVolumeMotherName;
