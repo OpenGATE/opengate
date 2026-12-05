@@ -24,8 +24,6 @@ GateDigitizerSpatialBlurringActor::GateDigitizerSpatialBlurringActor(
     : GateVDigitizerWithOutputActor(user_info, true) {
   // actions
   fActions.insert("EndOfEventAction");
-  // the event actions only process the digi of the current event
-  fEventActionsPolicy = GateVActor::kSkipEventActionsWithoutHit;
   fEdgePolicy = EdgePolicy::Truncated;
 }
 

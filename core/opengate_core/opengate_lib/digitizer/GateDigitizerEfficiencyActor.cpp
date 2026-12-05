@@ -14,8 +14,6 @@ GateDigitizerEfficiencyActor::GateDigitizerEfficiencyActor(py::dict &user_info)
 
   // actions
   fActions.insert("EndOfEventAction");
-  // the event actions only process the digi of the current event
-  fEventActionsPolicy = GateVActor::kSkipEventActionsWithoutHit;
 }
 
 void GateDigitizerEfficiencyActor::InitializeUserInfo(py::dict &user_info) {

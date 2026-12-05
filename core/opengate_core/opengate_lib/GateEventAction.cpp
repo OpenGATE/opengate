@@ -13,7 +13,7 @@ GateEventAction::GateEventAction() : G4UserEventAction() {
 }
 
 void GateEventAction::RegisterActor(GateVActor *actor) {
-  if (actor->fEventActionsPolicy == GateVActor::kNeverSkipEventActions)
+  if (actor->fEventActionsPolicy == GateVActor::kKeepsDigiAcrossEvents)
     fSkipEnabled = false;
   if (actor->HasAction("BeginOfEventAction")) {
     fBeginOfEventAction_actors.push_back(actor);

@@ -20,6 +20,10 @@ GateVDigitizerWithOutputActor::GateVDigitizerWithOutputActor(
   fActions.insert("EndOfRunAction");
   fActions.insert("EndOfSimulationWorkerAction");
   fActions.insert("EndSimulationAction");
+  // Most digitizer modules only process the digi of the current event:
+  // their event actions may be skipped in events without hit. The modules
+  // that keep digi across events (pileup, dead time, ...) override this.
+  fEventActionsPolicy = kSkipEventActionsWithoutHit;
 
   // init
   fOutputDigiCollection = nullptr;

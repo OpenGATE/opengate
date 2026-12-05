@@ -35,10 +35,10 @@ Per-event actions of the digitizer actors
 
 Every actor with a ``BeginOfEventAction`` or an ``EndOfEventAction`` is called at each event by ``GateEventAction``. In a detector simulation, most events never reach the detector, but each digitizer actor is still called twice per event. These calls do nothing when there is no hit, but they cost time (thread-local lookups in the digi collections), up to a third of the event loop with tens of digitizer actors.
 
-So each actor declares a ``fEventActionsPolicy`` (``GateVActor.h``):
+So each actor has a ``fEventActionsPolicy`` (``GateVActor.h``):
 
-- ``kAlwaysCallEventActions`` (default): always called.
-- ``kSkipEventActionsWithoutHit``: the event actions only process the digi of the current event (hits collection, adder, readout, blurring, spatial blurring, efficiency, charge induction, energy windows, projection). ``EndOfEventAction`` is skipped when no digi was filled in the event, ``BeginOfEventAction`` when none was filled in the previous event.
-- ``kNeverSkipEventActions``: the actor keeps digi across events and may output digi in an event without hit (pileup, dead time, coincidence sorter). If one such actor is present, no actor is skipped.
+- ``kAlwaysCallEventActions`` (default of ``GateVActor``): always called.
+- ``kSkipEventActionsWithoutHit`` (default of ``GateVDigitizerWithOutputActor``): the event actions only process the digi of the current event. ``EndOfEventAction`` is skipped when no digi was filled in the event, ``BeginOfEventAction`` when none was filled in the previous event. The digitizer modules (adder, readout, blurring, spatial blurring, efficiency, charge induction) get it from the base class. The hits collection, energy windows and projection actors derive from ``GateVActor`` and set it themselves.
+- ``kKeepsDigiAcrossEvents``: the actor keeps digi across events and may output digi in an event without hit (pileup, dead time, coincidence sorter). If one such actor is present, no actor is skipped.
 
-A per-thread flag (``GateVActor::HitInEventFlag()``) is set when a digi collection is filled from a step (``GateDigiCollection::FillHits``) or with an empty value, read and reset by ``GateEventAction`` at the start of each event, and set at the start of each run. A new digitizer actor keeps the default policy unless its event actions do nothing without a digi of the current event.
+A per-thread flag (``GateVActor::HitInEventFlag()``) is set when a digi collection is filled from a step (``GateDigiCollection::FillHits``) or with an empty value, read and reset by ``GateEventAction`` at the start of each event, and set at the start of each run. A new digitizer module derived from ``GateVDigitizerWithOutputActor`` must set ``kKeepsDigiAcrossEvents`` if it keeps digi from one event to the next. Other new actors keep the default and need nothing.

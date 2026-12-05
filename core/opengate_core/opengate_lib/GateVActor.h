@@ -206,11 +206,12 @@ public:
     // always called (default)
     kAlwaysCallEventActions,
     // Begin/EndOfEventAction only process the digi of the current event:
-    // they do nothing when there is no hit, so they may be skipped
+    // they do nothing when there is no hit, so they may be skipped (default
+    // of GateVDigitizerWithOutputActor)
     kSkipEventActionsWithoutHit,
     // keeps digi across events (time sorting, pileup, dead time...): may
     // output digi in an event without hit, so no actor may be skipped
-    kNeverSkipEventActions
+    kKeepsDigiAcrossEvents
   };
   EventActionsPolicy fEventActionsPolicy = kAlwaysCallEventActions;
 

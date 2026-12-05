@@ -19,8 +19,6 @@ GateDigitizerChargeInductionActor::GateDigitizerChargeInductionActor(
     py::dict &user_info)
     : GateVDigitizerWithOutputActor(user_info, true) {
   fActions.insert("EndOfEventAction");
-  // the event actions only process the digi of the current event
-  fEventActionsPolicy = GateVActor::kSkipEventActionsWithoutHit;
   fCathodeIsPlusZ = true;
   fNeighbours = 1;
   fGain = 1.0;
