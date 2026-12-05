@@ -1172,6 +1172,57 @@ Reference
 .. autoclass:: opengate.actors.digitizers.DigitizerPileupActor
 
 
+DigitizerOpticalGenerativeActor
+-------------------------------
+
+Description
+~~~~~~~~~~~
+
+The :class:`~.opengate.actors.digitizers.DigitizerOpticalGenerativeActor` replaces the tracking of optical photons with a generative model.
+For every hit, it samples the number of scintillation photons as G4Scintillation does, with SCINTILLATIONYIELD and RESOLUTIONSCALE of the crystal material taken from ``optical_properties_file``.
+The model then generates these photons from the hit position in the module-local frame, and the actor stores one digi per photon.
+The model can run on the CPU, but a GPU is recommended.
+
+The input collection needs TotalEnergyDeposit, PostPositionLocalModule and GlobalTime.
+The module is the mother volume of the crystal, so the crystals have to be placed directly inside the module volume.
+A bundle expects the module to be built with x along the depth, y transverse and z axial.
+
+The generator is usually a model bundle, a directory or zip file with the model and a manifest, see `generative_bundle_contract.md <https://github.com/OpenGATE/opengate/blob/master/docs/generative_bundle_contract.md>`_.
+The manifest declares the output attributes, the axes and how the model is called.
+In ``scalar`` mode the model is called once per hit.
+In ``vector`` mode the photons of several hits are pooled into calls of a fixed size, also across events.
+If another digitizer reads the output, set ``event_wise_pooled = True`` so that the pool is emptied at the end of every event.
+A bundle can also carry an efficiency map, which reduces the number of photons per hit before the model is called. ``efficiency_scale`` multiplies the map.
+
+Instead of a bundle, any object with ``generate_batch(x, y, z, time, n_photons)`` can be used.
+It is called once per hit, and ``outputs`` has to declare its columns.
+
+Besides the declared attributes, each photon gets SourceHitIndex, the index of the hit it comes from.
+
+.. code-block:: python
+
+   hc = sim.add_actor("DigitizerHitsCollectionActor", "Hits")
+   hc.attached_to = crystal.name
+   hc.authorize_repeated_volumes = True
+   hc.attributes = ["TotalEnergyDeposit", "PostPositionLocalModule", "GlobalTime"]
+
+   og = sim.add_actor("DigitizerOpticalGenerativeActor", "SyntheticPhotons")
+   og.attached_to = crystal.name
+   og.authorize_repeated_volumes = True
+   og.input_digi_collection = hc.name
+   og.generator = "path/to/bundle"
+   og.output_filename = "photons.root"
+
+Refer to `test160 <https://github.com/OpenGATE/opengate/blob/master/opengate/tests/src/actors/test160_optical_generative_actor.py>`_ for a plain generator object,
+to `test162 <https://github.com/OpenGATE/opengate/blob/master/opengate/tests/src/actors/test162_generative_bundle_actor_integration.py>`_ for a bundle
+and to `test163 <https://github.com/OpenGATE/opengate/blob/master/opengate/tests/src/actors/test163_pooled_step2_pooled.py>`_ for the pooled mode.
+
+Reference
+~~~~~~~~~
+
+.. autoclass:: opengate.actors.digitizers.DigitizerOpticalGenerativeActor
+
+
 
 Coincidence Sorter
 ------------------
