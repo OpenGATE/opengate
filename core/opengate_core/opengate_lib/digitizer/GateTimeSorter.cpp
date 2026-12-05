@@ -11,8 +11,14 @@
 #include "GateDigiCollectionManager.h"
 #include "GateHelpersDigitizer.h"
 #include <G4Threading.hh>
+#include <limits>
 #include <memory>
 #include <utility>
+
+namespace {
+// Value of fMaxGlobalTimePerThread for a thread that has not ingested yet.
+constexpr double kNoTimeYet = -std::numeric_limits<double>::infinity();
+} // namespace
 
 // Static variable that allows a time sorter to determine whether it is the most
 // upstream time sorter instance in the sequence of actors in the simulation.
@@ -24,6 +30,10 @@ GateTimeSorter::GateTimeSorter(const std::string &name) : fName(name) {
   fNumActiveWorkingThreads.store(fNumWorkingThreads);
   fMaxGlobalTimePerThread =
       std::make_unique<PaddedAtomicDouble[]>(fNumWorkingThreads);
+  for (int i = 0; i < fNumWorkingThreads; i++) {
+    fMaxGlobalTimePerThread[i].value.store(kNoTimeYet);
+  }
+  fFirstGlobalTime.store(kNoTimeYet);
 }
 
 GateTimeSorter::~GateTimeSorter() {
@@ -247,6 +257,11 @@ void GateTimeSorter::OnEndOfRunAction(
   // lastThreadWork allows the calling actor to execute logic that is intended
   // to run after the GateTimeSorter has finalized all digi sorting.
 
+  // The input may hold digis released at the end of the run by an upstream
+  // time-sorting actor (see GateVDigitizerWithOutputActor::EndOfRunAction).
+  // Each thread ingests them before counting itself out, so the last thread
+  // sorts them with all the others.
+  Ingest();
   if (ThreadSyncRequired()) {
     // Disable thread synchronization at the end of a run.
     fThreadSync.barrierBypassed.store(true, std::memory_order_release);
@@ -311,14 +326,19 @@ bool GateTimeSorter::Ingest() {
   // Look up the appropriate filler.
   auto filler = fFillers[{fInputCollection, fIngestionBufferA}].get();
 
-  // Copy digis while keeping track of the maximum GlobalTime value.
+  // Copy digis while keeping track of the minimum and maximum GlobalTime.
   const int tid = std::max(0, G4Threading::G4GetThreadId());
   const double currentMax = fMaxGlobalTimePerThread[tid].value.load();
   double newMax = currentMax;
+  double newMin = std::numeric_limits<double>::infinity();
   while (!iter.IsAtEnd()) {
     filler->Fill(iter.fIndex);
     newMax = std::max(newMax, *t);
+    newMin = std::min(newMin, *t);
     iter++;
+  }
+  if (fFirstGlobalTime.load() == kNoTimeYet) {
+    fFirstGlobalTime.store(newMin);
   }
 
   // In case of a multi-threaded simulation, extend the sorting time if needed,
@@ -326,18 +346,33 @@ bool GateTimeSorter::Ingest() {
   // progressing working thread.
   if (fNumWorkingThreads > 1 && newMax > currentMax) {
     fMaxGlobalTimePerThread[tid].value.store(newMax);
-    auto [minIt, maxIt] = std::minmax_element(
-        fMaxGlobalTimePerThread.get(),
-        fMaxGlobalTimePerThread.get() + fNumWorkingThreads,
-        [](const PaddedAtomicDouble &a, const PaddedAtomicDouble &b) {
-          return a.value.load() < b.value.load();
-        });
     fSortingWindow.store(std::max(fSortingWindow.load(),
-                                  fMinimumSortingWindow + maxIt->value.load() -
-                                      minIt->value.load()));
+                                  fMinimumSortingWindow + ThreadTimeSpread()));
   }
 
   return true;
+}
+
+double GateTimeSorter::ThreadTimeSpread() const {
+  // Difference between the highest and lowest GlobalTime reached by the
+  // working threads. A thread that has not ingested any digi yet counts as
+  // being at the first GlobalTime ingested in this run. Counting it at zero
+  // would make the window at least as long as the run start time (the
+  // duration of all previous runs): nothing would leave the sorter before
+  // the end of the run.
+  const double first = fFirstGlobalTime.load();
+  double lo = std::numeric_limits<double>::infinity();
+  double hi = -std::numeric_limits<double>::infinity();
+  for (int i = 0; i < fNumWorkingThreads; i++) {
+    double v = fMaxGlobalTimePerThread[i].value.load();
+    if (v == kNoTimeYet)
+      v = first;
+    lo = std::min(lo, v);
+    hi = std::max(hi, v);
+  }
+  if (hi < lo || lo == kNoTimeYet)
+    return 0.0;
+  return hi - lo;
 }
 
 bool GateTimeSorter::IsFirstUpstream() {
@@ -434,14 +469,7 @@ void GateTimeSorter::WaitAtBarrierIfNeeded() {
           // Reset sorting window to allow number of buffered digis to decrease
           // in the next call to Process().  Do this before unlocking so woken
           // threads see the updated value during Process().
-          auto [minIt, maxIt] = std::minmax_element(
-              fMaxGlobalTimePerThread.get(),
-              fMaxGlobalTimePerThread.get() + fNumWorkingThreads,
-              [](const PaddedAtomicDouble &a, const PaddedAtomicDouble &b) {
-                return a.value.load() < b.value.load();
-              });
-          fSortingWindow.store(fMinimumSortingWindow + maxIt->value.load() -
-                               minIt->value.load());
+          fSortingWindow.store(fMinimumSortingWindow + ThreadTimeSpread());
 
           ts.barrierGeneration.fetch_add(1, std::memory_order_relaxed);
           cvLock.unlock();

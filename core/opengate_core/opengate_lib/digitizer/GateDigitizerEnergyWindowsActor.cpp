@@ -143,15 +143,21 @@ int GateDigitizerEnergyWindowsActor::GetLastEnergyWindowId() const {
 
 // Called every time a Run ends
 void GateDigitizerEnergyWindowsActor::EndOfRunAction(const G4Run * /*run*/) {
+  // End-of-run batch: the digis released at the end of the run by an upstream
+  // time-sorting actor are processed as one more event, and kept for the
+  // downstream actors (see GateVDigitizerWithOutputActor::EndOfRunAction).
   for (auto *hc : fChannelDigiCollections)
-    hc->FillToRootIfNeeded(true);
+    hc->SetBeginOfEventIndex();
+  EndOfEventAction(nullptr);
 }
 
-// Called every time a Run ends
+// Called when the simulation ends, once per worker
 void GateDigitizerEnergyWindowsActor::EndOfSimulationWorkerAction(
     const G4Run * /*run*/) {
-  for (const auto *hc : fChannelDigiCollections)
+  for (auto *hc : fChannelDigiCollections) {
+    hc->FillToRootIfNeeded(true);
     hc->Write();
+  }
 }
 
 // Called when the simulation ends
