@@ -231,6 +231,10 @@ void GateVActor::RegisterSD(G4LogicalVolume *lv) {
   mfd->RegisterPrimitive(this);
 }
 
+void GateVActor::ShareSD(G4LogicalVolume *from_lv, G4LogicalVolume *to_lv) {
+  to_lv->SetSensitiveDetector(from_lv->GetSensitiveDetector());
+}
+
 void GateVActor::SetSourceManager(GateSourceManager *s) { fSourceManager = s; }
 
 bool GateVActor::IsStepEnteringVolume(
