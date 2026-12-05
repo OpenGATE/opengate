@@ -85,17 +85,19 @@ class VoxelSource(GenericSource):
         already read the same file)."""
         key = _image_key(filename)
         images = _shared_voxel_source_data["images"]
-        if key is not None and key in images:
-            img = images[key]
-        else:
+        img = images.get(key)
+        if img is None:
             img = itk.imread(ensure_filename_is_str(filename))
-            check_image_direction_is_identity(
-                img, f"the voxel source '{self.name}' ({filename})"
-            )
-            if key is not None:
-                images[key] = img
+        self._validate_activity_image(img, filename)
+        if key is not None:
+            images[key] = img
         self._current_itk_image = img
         self._current_image_key = key
+
+    def _validate_activity_image(self, image, filename):
+        check_image_direction_is_identity(
+            image, f"the voxel source '{self.name}' ({filename})"
+        )
 
     def create_changers(self):
         changers = super().create_changers()
