@@ -41,6 +41,10 @@ public:
   // Every step in this volume will trigger a SteppingAction
   void RegisterSD(G4LogicalVolume *lv);
 
+  // Set the SD of from_lv on to_lv: one SD shared by all the LVs with the
+  // same actors (fewer SDs to call at each event).
+  static void ShareSD(G4LogicalVolume *from_lv, G4LogicalVolume *to_lv);
+
   bool HasAction(const std::string &);
 
   bool IsSensitiveDetector();

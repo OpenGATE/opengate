@@ -71,6 +71,7 @@ void init_GateVActor(py::module &m) {
   py::class_<GateVActor, PyGateVActor>(m, "GateVActor")
       .def(py::init<py::dict &>())
       .def("RegisterSD", &GateVActor::RegisterSD)
+      .def_static("ShareSD", &GateVActor::ShareSD)
       // .def_readonly("fActions", &GateVActor::fActions) // avoid wrapping
       // this -> problems with pickle
       .def_readwrite("fFilter", &GateVActor::fFilter)
