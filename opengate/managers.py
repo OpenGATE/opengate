@@ -95,6 +95,7 @@ from .actors.biasingactors import (
     GenericBiasingActorBase,
     LastVertexInteractionSplittingActor,
     ScatterSplittingFreeFlightActor,
+    VolumeEntrySplittingActor,
 )
 from .actors.digitizers import (
     CoincidenceSorterActor,
@@ -217,6 +218,7 @@ actor_types = {
     "GammaFreeFlightActor": GammaFreeFlightActor,
     "ScatterSplittingFreeFlightActor": ScatterSplittingFreeFlightActor,
     "LastVertexInteractionSplittingActor": LastVertexInteractionSplittingActor,
+    "VolumeEntrySplittingActor": VolumeEntrySplittingActor,
 }
 
 

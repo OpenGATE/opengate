@@ -274,6 +274,25 @@ class UnscatteredPrimaryAttribute(
         g4.GateUnscatteredPrimaryAttribute.__init__(self, self.user_info)
 
 
+class SplitCopyIDAttribute(AuxiliaryAttributeBase, g4.GateSplitCopyIDAttribute):
+    """
+    Identify the copies created by a splitting (VolumeEntrySplittingActor), so
+    that the digitizer processes each copy as a separate history (option
+    ``group_by_attribute`` of the adder and readout actors).
+
+    The value is 0 for a track that does not descend from a copy. A copy
+    starts a new lineage: its value is its own TrackID, and all its
+    descendants get the same value. The original track keeps its value.
+    """
+
+    def __init__(self, *args, **kwargs):
+        AuxiliaryAttributeBase.__init__(self, *args, **kwargs)
+        self.__initcpp__()
+
+    def __initcpp__(self):
+        g4.GateSplitCopyIDAttribute.__init__(self, self.user_info)
+
+
 class ParticleAncestorAttribute(
     AuxiliaryAttributeBase, g4.GateParticleAncestorAttribute
 ):
@@ -311,6 +330,7 @@ auxiliary_attribute_types = {
     "ProcessDefinedStepInVolumeAttribute": ProcessDefinedStepInVolumeAttribute,
     "UnscatteredPrimaryAttribute": UnscatteredPrimaryAttribute,
     "ParticleAncestorAttribute": ParticleAncestorAttribute,
+    "SplitCopyIDAttribute": SplitCopyIDAttribute,
 }
 
 
@@ -321,3 +341,4 @@ process_cls(LastProcessDefinedStepInVolumeAttribute)
 process_cls(ProcessDefinedStepInVolumeAttribute)
 process_cls(UnscatteredPrimaryAttribute)
 process_cls(ParticleAncestorAttribute)
+process_cls(SplitCopyIDAttribute)

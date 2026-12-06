@@ -480,6 +480,8 @@ void init_GateInteractionCounterAttribute(py::module &);
 
 void init_GateUnscatteredPrimaryAttribute(py::module &);
 
+void init_GateSplitCopyIDAttribute(py::module &);
+
 void init_GateLastInteractionPositionInVolumeAttribute(py::module &);
 
 void init_GateLastProcessDefinedStepInVolumeAttribute(py::module &);
@@ -504,6 +506,8 @@ void init_G4VBiasingOperator(py::module &m);
 void init_GateTLEDoseActor(py::module &m);
 
 void init_GateLastVertexInteractionSplittingActor(py::module &m);
+
+void init_GateVolumeEntrySplittingActor(py::module &m);
 
 // Gate digit
 void init_GateVDigitizerWithOutputActor(py::module &);
@@ -847,6 +851,7 @@ PYBIND11_MODULE(opengate_core, m) {
   init_GateVAuxiliaryAttribute(m);
   init_GateInteractionCounterAttribute(m);
   init_GateUnscatteredPrimaryAttribute(m);
+  init_GateSplitCopyIDAttribute(m);
   init_GateLastInteractionPositionInVolumeAttribute(m);
   init_GateLastProcessDefinedStepInVolumeAttribute(m);
   init_GateProcessDefinedStepInVolumeAttribute(m);
@@ -866,6 +871,7 @@ PYBIND11_MODULE(opengate_core, m) {
 
   init_GateBOptrBremSplittingActor(m);
   init_GateLastVertexInteractionSplittingActor(m);
+  init_GateVolumeEntrySplittingActor(m);
   init_GateGammaFreeFlightOptrActor(m);
   init_GateScatterSplittingFreeFlightOptrActor(m);
 

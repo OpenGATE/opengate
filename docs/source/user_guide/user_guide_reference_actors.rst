@@ -809,6 +809,12 @@ All the other attributes of the single are copied from one of its hits: the hit 
    # sc.policy = "EnergyWinnerPosition"
    sc.group_volume = crystal.name
 
+Hits with different weights are never added together (variance reduction methods). With the option `group_by_attribute` (the name of an int attribute of the hits), the hits of an event are also grouped by the value of this attribute. It is used with a splitting (:class:`~.opengate.actors.biasingactors.VolumeEntrySplittingActor`): the copies of one particle in one volume have the same weight, and must be processed as separate histories, not added together (see the :class:`~.opengate.auxiliary_attributes.SplitCopyIDAttribute`).
+
+.. code-block:: python
+
+   sc.group_by_attribute = "copy_id"
+
 .. note:: This actor is only triggered at the end of an event, so the `attached_to` volume has no effect. Examples are available in `test 037 <https://github.com/OpenGATE/opengate/blob/master/opengate/tests/src/actors/>`_ .
 
 Reference
@@ -1375,6 +1381,46 @@ Reference
 ~~~~~~~~~
 
 .. autoclass:: opengate.actors.biasingactors.BremsstrahlungSplittingActor
+
+VolumeEntrySplittingActor
+-------------------------
+
+Description
+~~~~~~~~~~~
+
+Geometrical splitting at the entry of some volumes. When a particle enters one of the ``split_volumes`` (or one of their daughters) from outside of them, it is split into ``splitting_factor`` copies: the particle itself, with its weight divided by the splitting factor, and the other copies, added as secondaries at the same point, with the same direction, energy, polarization, time and weight. Only the selected ``particles`` (default: gamma) within the energy range (``min_energy``, ``max_energy``) are split. A particle that leaves the split volumes and enters them again is split again.
+
+The actor is attached to a volume that contains the split volumes (their mother, or the world): the split happens at the end of the step that reaches the split volume, so that all the steps inside have the new weight. It is a plain actor, not a Geant4 biasing operator: the physics list is not changed.
+
+Typical use: the crystal of a detector with a low efficiency. Many particles reach the detector without being detected; splitting those that reach the crystal reduces the variance due to the interactions in the crystal, at the cost of tracking the copies there.
+
+The copies of one particle in one crystal must not be added together by the digitizer (the adder sums the hits of an event per volume and per weight, and the copies have the same weight). Each copy must be identified with a :class:`~.opengate.auxiliary_attributes.SplitCopyIDAttribute`, stored in the hits, and used by the adder (or readout) actor with the option ``group_by_attribute``:
+
+.. code-block:: python
+
+    copy_id = sim.activate_auxiliary_attribute("SplitCopyIDAttribute", "copy_id")
+
+    split = sim.add_actor("VolumeEntrySplittingActor", "split")
+    split.attached_to = "head"
+    split.split_volumes = ["crystal"]
+    split.splitting_factor = 10
+    split.copy_id_attribute = copy_id.name
+
+    hc = sim.add_actor("DigitizerHitsCollectionActor", "hits")
+    hc.attached_to = "crystal"
+    hc.attributes = ["TotalEnergyDeposit", "PostPosition", "PreStepUniqueVolumeID",
+                     "GlobalTime", "Weight", copy_id.name]
+
+    sc = sim.add_actor("DigitizerAdderActor", "singles")
+    sc.input_digi_collection = hc.name
+    sc.group_by_attribute = copy_id.name
+
+The singles then have the weight 1 / splitting_factor: the counts are the sum of the weights. Without the grouping, the copies are added together into wrong singles (e.g. with twice the energy of the photon). See `test160 <https://github.com/OpenGATE/opengate/blob/master/opengate/tests/src/actors/test160_volume_entry_splitting.py>`_.
+
+Reference
+~~~~~~~~~
+
+.. autoclass:: opengate.actors.biasingactors.VolumeEntrySplittingActor
 
 Free Flight Actors and Directional Biasing
 ------------------------------------------

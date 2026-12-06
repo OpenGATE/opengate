@@ -376,6 +376,15 @@ class DigitizerAdderActor(DigitizerWithRootOutput, g4.GateDigitizerAdderActor):
                 "doc": "FIXME",
             },
         ),
+        "group_by_attribute": (
+            "",
+            {
+                "doc": "Name of an int attribute of the input digi (empty: none). The digi of "
+                "an event are also grouped by its value: with the SplitCopyIDAttribute, "
+                "the copies of a splitting (e.g. VolumeEntrySplittingActor) are added "
+                "separately, as separate histories.",
+            },
+        ),
         "skip_attributes": (
             [],
             {
