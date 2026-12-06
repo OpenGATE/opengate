@@ -90,14 +90,27 @@ def run(paths, mode, n_split, number_of_primaries):
     sc.group_by_attribute = group
     sc.output_filename = f"test160_singles_{mode}.root"
 
+    # the same hits read by pixel (charge induction, no induction: plain
+    # readout by pixel), grouped by copy as well
+    px = sim.add_actor("DigitizerChargeInductionActor", "pixels")
+    px.attached_to = crystal.name
+    px.input_digi_collection = hc.name
+    px.pixel_size = [2.5 * gate.g4_units.mm, 2.5 * gate.g4_units.mm]
+    px.number_of_pixels = [40, 40]
+    px.neighbours = 0
+    px.tables = "unit"
+    px.signal_threshold = 0
+    px.group_by_attribute = group
+    px.output_filename = f"test160_pixels_{mode}.root"
+
     stats = sim.add_actor("SimulationStatisticsActor", "stats")
     sim.run(start_new_process=True)
     print(stats)
-    return sc.get_output_path()
+    return sc.get_output_path(), px.get_output_path()
 
 
-def weighted_spectrum(path, bins):
-    d = uproot.open(path)["singles"].arrays(library="np")
+def weighted_spectrum(path, bins, tree="singles"):
+    d = uproot.open(path)[tree].arrays(library="np")
     e = d["TotalEnergyDeposit"] / gate.g4_units.keV
     w = d["Weight"]
     h = np.histogram(e, bins=bins, weights=w)[0]
@@ -120,9 +133,9 @@ if __name__ == "__main__":
     n = 10
     n_primaries = 100000
 
-    f_analog = run(paths, "analog", 1, n_primaries)
-    f_split = run(paths, "split", n, n_primaries)
-    f_nogroup = run(paths, "split_no_group", n, n_primaries)
+    f_analog, p_analog = run(paths, "analog", 1, n_primaries)
+    f_split, p_split = run(paths, "split", n, n_primaries)
+    f_nogroup, p_nogroup = run(paths, "split_no_group", n, n_primaries)
 
     bins = np.array([0, 50, 100, 150, 180, 200, 204, 212, 230])
     ha, va, ea, wa = weighted_spectrum(f_analog, bins)
@@ -164,6 +177,24 @@ if __name__ == "__main__":
     above_g = np.sum(es > 212)
     above_n = np.sum(en > 212)
     print(f"singles above 212 keV: grouped {above_g}, not grouped {above_n}")
+    is_ok = is_ok and above_g == 0 and above_n > 0
+
+    # the same with the charge induction actor (signals per pixel)
+    ha, va, ea, wa = weighted_spectrum(p_analog, bins, "pixels")
+    hs, vs, es, ws = weighted_spectrum(p_split, bins, "pixels")
+    hn, vn, en, wn = weighted_spectrum(p_nogroup, bins, "pixels")
+    print("pixels: bin (keV)  analog    split     (split - analog) / sigma")
+    for i in range(len(bins) - 1):
+        if va[i] + vs[i] == 0:
+            continue
+        z = (hs[i] - ha[i]) / np.sqrt(va[i] + vs[i])
+        print(
+            f"{bins[i]:4.0f}-{bins[i + 1]:4.0f}  {ha[i]:9.1f} {hs[i]:9.1f}   {z:+.2f}"
+        )
+        is_ok = is_ok and abs(z) < 4
+    above_g = np.sum(es > 212)
+    above_n = np.sum(en > 212)
+    print(f"pixel signals above 212 keV: grouped {above_g}, not grouped {above_n}")
     is_ok = is_ok and above_g == 0 and above_n > 0
 
     utility.test_ok(is_ok)

@@ -48,6 +48,7 @@ void GateDigitizerChargeInductionActor::InitializeUserInfo(
           "'+z' or '-z', while it is '" +
           side + "'");
   fNeighbours = DictGetInt(user_info, "neighbours");
+  fGroupByAttributeName = DictGetStr(user_info, "group_by_attribute");
   fGain = DictGetDouble(user_info, "gain");
   fThreshold = DictGetDouble(user_info, "signal_threshold");
   const auto hp = DictGetStr(user_info, "hit_position");
@@ -296,6 +297,16 @@ void GateDigitizerChargeInductionActor::DigitInitialize(
     lr.fInputIter.TrackAttribute("Weight", &l.weight);
     fWeightsAreUsedFlag = true;
   }
+  if (!fGroupByAttributeName.empty()) {
+    if (!fInputDigiCollection->IsDigiAttributeExists(fGroupByAttributeName) ||
+        fInputDigiCollection->GetDigiAttribute(fGroupByAttributeName)
+                ->GetDigiAttributeType() != 'I') {
+      Fatal("DigitizerChargeInductionActor '" + fActorName +
+            "': group_by_attribute '" + fGroupByAttributeName +
+            "' must be an int attribute of the input digi.");
+    }
+    lr.fInputIter.TrackAttribute(fGroupByAttributeName, &l.group);
+  }
   l.fIgnoredHitsCount = 0;
 }
 
@@ -369,6 +380,9 @@ void GateDigitizerChargeInductionActor::ProcessHit() {
   key.weightBits = 0;
   if (fWeightsAreUsedFlag)
     std::memcpy(&key.weightBits, l.weight, sizeof(double));
+  key.group = 0;
+  if (!fGroupByAttributeName.empty())
+    key.group = *l.group;
 
   const double t = *l.time;
   for (int a = -fNeighbours; a <= fNeighbours; a++) {

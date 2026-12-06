@@ -59,7 +59,8 @@ namespace py = pybind11;
  * - all other attributes: copied from the hit with the largest |contribution|
  *
  * Grouping is per event, per volume (UniqueVolumeID up to the depth of the
- * crystal) and per weight (VRT), as the adder.
+ * crystal) and per weight (VRT), as the adder; and per value of the
+ * attribute group_by_attribute if set (copies of a splitting), as the adder.
  */
 
 class GateDigitizerChargeInductionActor : public GateVDigitizerWithOutputActor {
@@ -122,6 +123,7 @@ protected:
   struct PixelKey {
     uint64_t volumeID;
     uint64_t weightBits;
+    int group;
     int pixel;
 
     bool operator<(const PixelKey &o) const {
@@ -129,6 +131,8 @@ protected:
         return volumeID < o.volumeID;
       if (weightBits != o.weightBits)
         return weightBits < o.weightBits;
+      if (group != o.group)
+        return group < o.group;
       return pixel < o.pixel;
     }
   };
@@ -185,6 +189,7 @@ protected:
   int fCrystalDepth;
   double fThickness;
   bool fWeightsAreUsedFlag;
+  std::string fGroupByAttributeName;
   bool fAddPostPositionLocal;
   unsigned long fIgnoredHitsCount;
   GateDigiAttributePolicies fAttributePolicies;
@@ -213,6 +218,7 @@ protected:
     GateUniqueVolumeID::Pointer *volID{};
     double *time{};
     double *weight{};
+    int *group{};
     unsigned long fIgnoredHitsCount = 0;
   };
   G4Cache<threadLocalT> fThreadLocalData;

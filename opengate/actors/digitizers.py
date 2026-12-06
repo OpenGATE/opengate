@@ -1826,6 +1826,14 @@ class DigitizerChargeInductionActor(
                 "allowed_values": (0, 1),
             },
         ),
+        "group_by_attribute": (
+            "",
+            {
+                "doc": "Name of an int attribute of the input digi (empty: none). The hits of "
+                "an event are also grouped by its value: with the SplitCopyIDAttribute, the "
+                "copies of a splitting give separate signals (as the adder option).",
+            },
+        ),
         "electron_mean_path": (
             np.inf,
             {
