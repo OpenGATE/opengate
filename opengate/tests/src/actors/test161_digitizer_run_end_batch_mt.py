@@ -130,7 +130,7 @@ def check(root_file, run_duration, num_runs, num_threads):
 
 
 if __name__ == "__main__":
-    paths = utility.get_default_test_paths(__file__, None, "test158")
+    paths = utility.get_default_test_paths(__file__, None, "test161")
     ms = gate.g4_units.ms
     run_duration = 5 * ms
     num_runs = 2
