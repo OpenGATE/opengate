@@ -71,6 +71,7 @@ void init_GateVActor(py::module &m) {
   py::class_<GateVActor, PyGateVActor>(m, "GateVActor")
       .def(py::init<py::dict &>())
       .def("RegisterSD", &GateVActor::RegisterSD)
+      .def_static("ShareSD", &GateVActor::ShareSD)
       // .def_readonly("fActions", &GateVActor::fActions) // avoid wrapping
       // this -> problems with pickle
       .def_readwrite("fFilter", &GateVActor::fFilter)
@@ -82,9 +83,10 @@ void init_GateVActor(py::module &m) {
       .def("HasAction", &GateVActor::HasAction)
       .def("SetMotherAttachedToVolumeName",
            &GateVActor::SetMotherAttachedToVolumeName)
-      .def("ClearAttachedVolumeExitPairs",
-           &GateVActor::ClearAttachedVolumeExitPairs)
-      .def("AddAttachedVolumeExitPair", &GateVActor::AddAttachedVolumeExitPair)
+      .def("ClearAttachedPhysicalVolumes",
+           &GateVActor::ClearAttachedPhysicalVolumes)
+      .def("AddAttachedPhysicalVolume", &GateVActor::AddAttachedPhysicalVolume)
+      .def("SetAttachedToWorldFlag", &GateVActor::SetAttachedToWorldFlag)
       .def("StartSimulationAction", &GateVActor::StartSimulationAction)
       .def("EndSimulationAction", &GateVActor::EndSimulationAction)
       .def("BeginOfRunAction", &GateVActor::BeginOfRunAction)

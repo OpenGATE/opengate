@@ -57,9 +57,15 @@ public:
 
   int GetTotalNumberOfEntries() const;
 
-  void SetStoreEnteringStepFlag(bool b) { fStoreEnteringStep = true; }
+  void SetStoreEnteringStepFlag(bool b) {
+    fStoreEnteringStep = true;
+    fTrackAttachedVolumeCrossing = true;
+  }
 
-  void SetStoreExitingStepFlag(bool b) { fStoreExitingStep = true; }
+  void SetStoreExitingStepFlag(bool b) {
+    fStoreExitingStep = true;
+    fTrackAttachedVolumeCrossing = true;
+  }
 
   void SetStoreFirstStepInVolumeFlag(bool b) { fStoreFirstStepInVolume = true; }
 

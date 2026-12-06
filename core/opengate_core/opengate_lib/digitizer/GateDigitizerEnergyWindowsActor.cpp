@@ -20,6 +20,8 @@ GateDigitizerEnergyWindowsActor::GateDigitizerEnergyWindowsActor(
   fActions.insert("EndOfRunAction");
   fActions.insert("EndOfSimulationWorkerAction");
   fActions.insert("EndSimulationAction");
+  // the event actions only process the digi of the current event
+  fEventActionsPolicy = GateVActor::kSkipEventActionsWithoutHit;
 }
 
 void GateDigitizerEnergyWindowsActor::InitializeUserInfo(py::dict &user_info) {

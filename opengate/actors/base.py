@@ -566,7 +566,7 @@ class ActorBase(GateObject):
 
         # set the name of the attached_to mother volume to cpp
         self.SetMotherAttachedToVolumeName(self.mother_attached_to)
-        self.ClearAttachedVolumeExitPairs()
+        self.ClearAttachedPhysicalVolumes()
 
         for k, v in self.user_output.items():
             v.initialize()
@@ -581,45 +581,24 @@ class ActorBase(GateObject):
                 f"Does the actor class somehow inherit from GateVActor (as it should)?"
             )
 
-    def initialize_attached_volume_mother_pairs(self, world_name):
+    def initialize_attached_physical_volumes(self, world_name):
+        """Give the cpp side the physical volumes of the attached volume(s) in
+        the world currently being constructed. They are used to detect the
+        steps exiting the attached volume (IsStepExitingAttachedVolume)."""
         attached_to = self.attached_to
         if isinstance(attached_to, str):
             attached_to = [attached_to]
 
         for volume_name in attached_to:
             volume = self.simulation.volume_manager.get_volume(volume_name)
-            if volume.world_volume.name != world_name or volume_name == __world_name__:
+            if volume.world_volume.name != world_name:
                 continue
-
-            valid_instance_ids = {
-                pv.GetInstanceID() for pv in volume.g4_physical_volumes
-            }
-            pairs_added = 0
-
-            # Restrict the touchable lookup to the world currently being
-            # constructed. A global scan across all active navigators is too
-            # fragile during parallel-world setup because some other worlds may
-            # not have a ready navigator yet.
-            for touchable in g4.FindAllTouchables(volume_name, world_name):
-                attached_pv = touchable.GetVolume(0)
-                if attached_pv.GetInstanceID() not in valid_instance_ids:
-                    continue
-                if touchable.GetHistoryDepth() < 1:
-                    fatal(
-                        f"Could not resolve the mother physical volume for "
-                        f"attached volume '{volume_name}' in actor "
-                        f"'{self.name}'."
-                    )
-                mother_pv = touchable.GetVolume(1)
-                self.AddAttachedVolumeExitPair(attached_pv, mother_pv)
-                pairs_added += 1
-
-            # Some actors never use the attached volume / mother volume pairs,
-            # and in parallel-world setup there may be ConstructSDandField
-            # passes where Geant4 does not yield touchables for a given volume
-            # yet. We therefore leave the setup non-fatal here and let actors
-            # that actually need these pairs fail later if they try to use
-            # IsStepExitingAttachedVolume() without any resolved pairs.
+            if volume.world_volume.name == volume_name:
+                # attached to a world: exiting = leaving the world
+                self.SetAttachedToWorldFlag(True)
+                continue
+            for pv in volume.g4_physical_volumes:
+                self.AddAttachedPhysicalVolume(pv)
 
     def _init_user_output_instance(self):
         for output_name, output_config in self._processed_user_output_config.items():

@@ -16,11 +16,14 @@ from opengate.utility import g4_best_unit, g4_units, get_data_folder
 
 def get_ion_z_a_e(rad):
     """
-    Parse a radionuclide specification into (Z, A, E).
+    Parse a radionuclide specification into (Z, A, E), E the excitation energy
+    of the ion in keV (0 for a ground state).
     Accepts:
       - Dictionary lookup: 'Lu177', 'Y90', 'In111', 'I131', 'Ac225', etc.
-      - Numeric format: '89 225', 'ion 89 225', '89, 225', '89-225', [89, 225]
+      - Numeric format: '89 225', 'ion 89 225', '89, 225', '89-225', [89, 225],
+        with the excitation energy (keV) as an optional third number
       - Element notation: 'Ac225', 'Ac-225', '225Ac', 'Tb161'
+      - Metastable states: 'Tc99m', 'Xe131m' (the level energy from the decay data)
     """
     rad_list = {
         "Lu177": {"Z": 71, "A": 177},
@@ -36,7 +39,7 @@ def get_ion_z_a_e(rad):
     if isinstance(rad, (list, tuple)):
         z = int(rad[0])
         a = int(rad[1])
-        e = int(rad[2]) if len(rad) > 2 else 0
+        e = float(rad[2]) if len(rad) > 2 else 0
         return z, a, e
 
     if not isinstance(rad, str):
@@ -50,18 +53,26 @@ def get_ion_z_a_e(rad):
         parts = rad_str.split()
         z = int(parts[1])
         a = int(parts[2])
-        e = int(parts[3]) if len(parts) > 3 else 0
+        e = float(parts[3]) if len(parts) > 3 else 0
         return z, a, e
 
     # Format: "89 225" or "89, 225" or "89-225"
     import re
 
-    m = re.match(r"^(\d+)[,\s_-]+(\d+)(?:[,\s_-]+(\d+))?$", rad_str)
+    m = re.match(r"^(\d+)[,\s_-]+(\d+)(?:[,\s_-]+([\d.]+))?$", rad_str)
     if m:
         z = int(m.group(1))
         a = int(m.group(2))
-        e = int(m.group(3)) if m.group(3) else 0
+        e = float(m.group(3)) if m.group(3) else 0
         return z, a, e
+
+    # Metastable state: "Tc99m", "Xe131m"
+    if re.match(r"^[a-zA-Z]+[-_]?\d+m\d*$", rad_str):
+        try:
+            info = rd.info(rad_str)
+        except rd.NotInDatabase as e:
+            raise ValueError(f"Unknown radionuclide '{rad}': {e}")
+        return info["Z"], info["A"], info["level_keV"]
 
     import opengate_core as g4
 
@@ -113,6 +124,15 @@ def get_lines(radionuclide, kinds, database, min_energy_keV=1.0):
     energies = list(np.array(energies, dtype=float)[order] * g4_units.keV)
     weights = list(np.array(weights, dtype=float)[order])
     return energies, weights
+
+
+def has_beta_spectrum(radionuclide, database):
+    """True if the database has a beta- spectrum of the radionuclide"""
+    try:
+        rd.spectrum_histogram(radionuclide, "beta-", database)
+    except rd.NotInDatabase:
+        return False
+    return True
 
 
 def add_ce_auger_source(
@@ -243,12 +263,13 @@ def create_simulation(param):
     # Activity source from an image
     source = sim.add_source("VoxelSource", "vox")
     source.attached_to = ct.name
-    source.particle = "ion"
-    z, a, e = get_ion_z_a_e(param.radionuclide)
-    source.ion.Z = z
-    source.ion.A = a
-    if e:
-        source.ion.E = e
+    if not param.get("mode"):
+        # analog: the ion (E: excitation energy, keV)
+        source.particle = "ion"
+        z, a, e = get_ion_z_a_e(param.radionuclide)
+        source.ion.Z = z
+        source.ion.A = a
+        source.ion.E = e * keV
     source.activity = param.activity_bq * Bq
     source.image = param.activity_image
     source.direction.type = "iso"
@@ -275,16 +296,33 @@ def create_simulation(param):
         # electron source: the beta spectrum (the source scales the activity by
         # the integral of the spectrum, the betas per decay)
         source.particle = "e-"
-        set_source_energy_spectrum(source, param.radionuclide, param.database)
-        # and the conversion and Auger electrons: a second source
-        add_ce_auger_source(
-            sim,
-            source,
-            param.radionuclide,
-            param.activity_bq * Bq,
-            param.database,
-            param.min_line_energy_keV,
-        )
+        if has_beta_spectrum(param.radionuclide, param.database):
+            set_source_energy_spectrum(source, param.radionuclide, param.database)
+            # and the conversion and Auger electrons: a second source
+            add_ce_auger_source(
+                sim,
+                source,
+                param.radionuclide,
+                param.activity_bq * Bq,
+                param.database,
+                param.min_line_energy_keV,
+            )
+        else:
+            # no beta (EC or IT only, e.g. In111, Xe131m): this source emits the
+            # conversion and Auger electrons (it scales the activity by their sum)
+            energies, weights = get_lines(
+                param.radionuclide,
+                ("ce", "auger"),
+                param.database,
+                param.min_line_energy_keV,
+            )
+            if not energies:
+                raise ValueError(
+                    f"{param.radionuclide}: no electrons (beta, ce, Auger)"
+                )
+            source.energy.type = "spectrum_discrete"
+            source.energy.spectrum_energies = energies
+            source.energy.spectrum_weights = weights
         if bremsstrahlung:
             # no secondary electrons, but the bremsstrahlung photons are created
             # (scored with TLE, see below). Note: in a region, the "all" cut

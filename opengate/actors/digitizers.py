@@ -2117,10 +2117,9 @@ class PhaseSpaceActor(DigitizerWithRootOutput, g4.GatePhaseSpaceActor):
     def initialize(self):
         DigitizerBase.initialize(self)
         if "exiting" in self.steps_to_store:
-            # Exit transitions are resolved later, once Geant4 has constructed
-            # the physical volumes and we can identify concrete (pre, post)
-            # volume pairs for each attached volume copy.
-            self.ClearAttachedVolumeExitPairs()
+            # The attached physical volumes are set later, once Geant4 has
+            # constructed them (initialize_attached_physical_volumes).
+            self.ClearAttachedPhysicalVolumes()
         if "entering" in self.steps_to_store:
             self.SetStoreEnteringStepFlag(True)
         if "exiting" in self.steps_to_store:

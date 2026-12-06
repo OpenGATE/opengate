@@ -153,7 +153,9 @@ Method
   8 to 10 keV) deposit more of their energy near the source than the gamma
   lines. The photons give 3 to 7 % of the dose of the main organs, so the total
   changes by about 2 %. The conclusions on the navigation, the tolerance and the
-  CT grid did not change (see :ref:`deep-dive-radionuclide-data`).
+  CT grid did not change (see :ref:`deep-dive-radionuclide-data`). The VRT
+  modes are compared with the ``analog`` mode in
+  :ref:`deep-dive-dose-rate-validation`.
 * **CT grids**: the native CT, and the CT resampled to 2.5 and 5 mm.
 * **Metrics**: the tracking time T; the median relative uncertainty u of the
   dose in the voxels above 10 % of the maximum; the efficiency 1 / (u² T); the

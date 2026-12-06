@@ -20,6 +20,8 @@ GateARFTrainingDatasetActor::GateARFTrainingDatasetActor(py::dict &user_info)
   fActions.insert("BeginOfEventAction");
   fActions.insert("PreUserTrackingAction");
   fActions.insert("SteppingAction");
+  // own per-event state, reads the energy window id at the end of each event
+  fEventActionsPolicy = GateVActor::kAlwaysCallEventActions;
 }
 
 void GateARFTrainingDatasetActor::InitializeUserInfo(py::dict &user_info) {

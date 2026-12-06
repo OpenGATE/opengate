@@ -41,6 +41,8 @@ GateCoincidenceSorterActor::GateCoincidenceSorterActor(py::dict &user_info)
   fActions.insert("StartSimulationAction");
   fActions.insert("EndOfEventAction");
   fActions.insert("EndOfRunAction");
+  // keeps digi across events (no skip)
+  fEventActionsPolicy = GateVActor::kKeepsDigiAcrossEvents;
 }
 
 GateCoincidenceSorterActor::~GateCoincidenceSorterActor() = default;

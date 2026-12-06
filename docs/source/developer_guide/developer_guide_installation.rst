@@ -204,6 +204,8 @@ The document is created with `readthedoc <https://docs.readthedocs.io/en/stable/
 
 You also need to install some packages : ``python -m pip install sphinx sphinx-copybutton pydata-sphinx-theme``
 
+Figures are PNG files in ``docs/source/figures``. When a figure is drawn by a script (a diagram, not a simulation result), the script is in ``docs/figures_scripts``, named ``make_figure_<name>.py``; by default it writes ``docs/source/figures/<name>.png``. Run it again after changing the figure. To open the full-size image when the reader clicks on it, add ``:target: ../_images/<name>.png`` to the ``image`` directive.
+
 Help with reStructuredText syntax:
 
 - `quickref <https://docutils.sourceforge.io/docs/user/rst/quickref.html>`_

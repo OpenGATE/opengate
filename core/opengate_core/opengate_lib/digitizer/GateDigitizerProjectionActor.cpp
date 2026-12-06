@@ -21,6 +21,8 @@ GateDigitizerProjectionActor::GateDigitizerProjectionActor(py::dict &user_info)
   fActions.insert("EndOfEventAction");
   fActions.insert("BeginOfRunAction");
   fActions.insert("EndOfRunAction");
+  // the event actions only process the digi of the current event
+  fEventActionsPolicy = GateVActor::kSkipEventActionsWithoutHit;
   fPhysicalVolumeName = "None";
   fSquaredImageIsEnabled = false;
   fImage = nullptr;

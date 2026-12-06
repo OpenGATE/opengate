@@ -23,3 +23,4 @@ study. The user guide always describes the current code.
 
    dd_001_regular_navigation
    dd_002_radionuclide_data
+   dd_003_dose_rate_validation

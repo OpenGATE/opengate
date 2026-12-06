@@ -33,7 +33,7 @@ setup(
         "PyYAML",
         "SimpleITK",
         "spekpy",
-        "radionuclide-data>=0.1.0",
+        "radionuclide-data>=0.1.1",
         "loguru",
     ]
     + install_requires_windows,
