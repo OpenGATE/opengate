@@ -109,9 +109,11 @@ void GateDigitizerReadoutActor::EndOfEventAction(const G4Event * /*unused*/) {
 }
 
 void GateDigitizerReadoutActor::EndOfSimulationWorkerAction(
-    const G4Run * /*lastRun*/) {
+    const G4Run *lastRun) {
   auto &lr = fThreadLocalReadoutData.Get();
-  G4AutoLock mutex(&SetIgnoredHitsMutex);
-  fIgnoredHitsCount += lr.fIgnoredHitsCount;
-  fOutputDigiCollection->Write();
+  {
+    G4AutoLock mutex(&SetIgnoredHitsMutex);
+    fIgnoredHitsCount += lr.fIgnoredHitsCount;
+  }
+  GateVDigitizerWithOutputActor::EndOfSimulationWorkerAction(lastRun);
 }

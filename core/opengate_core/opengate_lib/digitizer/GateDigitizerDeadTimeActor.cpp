@@ -89,9 +89,12 @@ void GateDigitizerDeadTimeActor::EndOfEventAction(const G4Event *) {
 
 void GateDigitizerDeadTimeActor::EndOfRunAction(const G4Run *) {
 
-  fTimeSorter->OnEndOfRunAction(
-      [this]() { fOutputDigiCollection->FillToRootIfNeeded(true); },
-      [this]() { ProcessTimeSortedDigis(); });
+  // The digis released by the time sorter at the end of the run form the
+  // end-of-run batch, processed by the downstream actors in their
+  // EndOfRunAction (see GateVDigitizerWithOutputActor::EndOfRunAction).
+  fOutputDigiCollection->SetBeginOfEventIndex();
+  fTimeSorter->OnEndOfRunAction([]() {},
+                                [this]() { ProcessTimeSortedDigis(); });
 }
 
 void GateDigitizerDeadTimeActor::ProcessTimeSortedDigis() {

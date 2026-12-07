@@ -249,6 +249,8 @@ GateDigitizerProjectionActor::GetRunRegion(const int run_id) const {
 }
 
 void GateDigitizerProjectionActor::EndOfRunAction(const G4Run *run) {
+  // digis released at the end of the run by an upstream time-sorting actor
+  EndOfEventAction(nullptr);
   auto &l = fThreadLocalData.Get();
   const auto run_region = GetRunRegion(run->GetRunID());
   MergeLocalImageToGlobal(l.fLocalImage, fImage, run_region);
