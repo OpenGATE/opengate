@@ -211,11 +211,6 @@ std::vector<G4Colour> DictGetVecColour(py::dict &user_info,
   return l;
 }
 
-std::vector<G4Colour> DictGetColourVec(py::dict &user_info,
-                                       const std::string &key) {
-  return DictGetVecColour(user_info, key);
-}
-
 bool IsIn(const std::string &s, std::vector<std::string> &v) {
   for (const auto &x : v)
     if (x == s)
