@@ -88,7 +88,7 @@ def run(paths, mode, n_split, number_of_primaries):
     sc.input_digi_collection = hc.name
     sc.policy = "EnergyWinnerPosition"
     sc.group_by_attribute = group
-    sc.output_filename = f"test160_singles_{mode}.root"
+    sc.output_filename = f"test167_singles_{mode}.root"
 
     # the same hits read by pixel (charge induction, no induction: plain
     # readout by pixel), grouped by copy as well
@@ -101,7 +101,7 @@ def run(paths, mode, n_split, number_of_primaries):
     px.tables = "unit"
     px.signal_threshold = 0
     px.group_by_attribute = group
-    px.output_filename = f"test160_pixels_{mode}.root"
+    px.output_filename = f"test167_pixels_{mode}.root"
 
     stats = sim.add_actor("SimulationStatisticsActor", "stats")
     sim.run(start_new_process=True)
@@ -129,7 +129,7 @@ def weighted_spectrum(path, bins, tree="singles"):
 
 
 if __name__ == "__main__":
-    paths = utility.get_default_test_paths(__file__, output_folder="test160")
+    paths = utility.get_default_test_paths(__file__, output_folder="test167")
     n = 10
     n_primaries = 100000
 

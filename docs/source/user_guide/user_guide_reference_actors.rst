@@ -1415,7 +1415,7 @@ The copies of one particle in one crystal must not be added together by the digi
     sc.input_digi_collection = hc.name
     sc.group_by_attribute = copy_id.name
 
-The singles then have the weight 1 / splitting_factor: the counts are the sum of the weights. Without the grouping, the copies are added together into wrong singles (e.g. with twice the energy of the photon). See `test160 <https://github.com/OpenGATE/opengate/blob/master/opengate/tests/src/actors/test160_volume_entry_splitting.py>`_.
+The singles then have the weight 1 / splitting_factor: the counts are the sum of the weights. Without the grouping, the copies are added together into wrong singles (e.g. with twice the energy of the photon). See `test167 <https://github.com/OpenGATE/opengate/blob/master/opengate/tests/src/actors/test167_volume_entry_splitting.py>`_.
 
 Reference
 ~~~~~~~~~
