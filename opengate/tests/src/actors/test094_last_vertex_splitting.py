@@ -198,7 +198,7 @@ if __name__ == "__main__":
         else:
             phsp_actor.output_filename = "test094_output_data_last_vertex_ref.root"
 
-        s = sim.add_actor("SimulationStatisticsActor", "Stats")
+        s = sim.add_actor("SimulationStatisticsActor", "stats")
         s.track_types_flag = True
         sim.physics_manager.physics_list_name = "G4EmStandardPhysics_option3"
         s = f"/process/em/UseGeneralProcess false"

@@ -212,7 +212,7 @@ if __name__ == "__main__":
     tps_non_flat.position.translation = [40 * cm, 0 * cm, 0 * cm]
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # physics

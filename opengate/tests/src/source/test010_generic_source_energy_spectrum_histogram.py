@@ -38,7 +38,7 @@ def run_simulation(paths, interpolation: str = None):
     source = add_source_energy_spectrum_histogram(sim, interpolation)
 
     # actors
-    # stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    # stats = sim.add_actor("SimulationStatisticsActor", "stats")
 
     phsp_actor = sim.add_actor("PhaseSpaceActor", "phsp_actor")
     phsp_actor.output_filename = (

@@ -78,7 +78,7 @@ def test022_half_life(n_threads=1):
     # source2.number_of_primaries = 50
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # hit actor

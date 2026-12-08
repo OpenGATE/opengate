@@ -44,7 +44,7 @@ def define_simulation(sim, paths, threads=1):
     source.direction.momentum = [0, 0, 1]
     source.number_of_primaries = 200000
 
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
 
@@ -54,7 +54,7 @@ def test_output(sim):
         __file__, "gate_test004_simulation_stats_actor"
     )
 
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
     stats_ref = utility.read_stats_file(paths.gate_output / "stat.txt")
     stats_ref.counts.runs = sim.number_of_threads

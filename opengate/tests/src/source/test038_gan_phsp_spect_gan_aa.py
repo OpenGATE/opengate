@@ -28,7 +28,7 @@ if __name__ == "__main__":
     # gsource.batch_size = 2e4
 
     # change output names
-    stat = sim.actor_manager.get_actor("Stats")
+    stat = sim.actor_manager.get_actor("stats")
     stat.output_filename = "test038_gan_aa_stats.txt"
     proj = sim.actor_manager.get_actor("Projection_spect1_crystal")
     proj.output_filename = "test038_gan_aa_proj.mhd"
@@ -54,7 +54,7 @@ if __name__ == "__main__":
         f"Source, nb of zeros particles (absorbed) : {s.total_zero_events} (should be around 5)"
     )
 
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     stats_ref = utility.read_stats_file(paths.output_ref / "test038_gan_aa_stats.txt")
     # do not compare steps
     stats_ref.counts.steps = stats.counts.steps

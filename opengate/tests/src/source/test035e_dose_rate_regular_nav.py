@@ -35,7 +35,7 @@ def run(paths, navigation):
     sim.progress_bar = False
     nav = sim.volume_manager.get_volume("ct").voxel_navigation
     sim.run(start_new_process=True)
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     dose = itk.GetArrayFromImage(
         itk.imread(str(paths.output / navigation / "output_dose.mhd"))
     )

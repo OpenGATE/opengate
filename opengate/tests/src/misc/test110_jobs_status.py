@@ -121,7 +121,7 @@ def main():
     dose_actor.output_coordinate_system = "attached_to_image"
     dose_actor.translation = [2 * mm, 3 * mm, -2 * mm]
 
-    stats_actor = sim2.add_actor("SimulationStatisticsActor", "Stats")
+    stats_actor = sim2.add_actor("SimulationStatisticsActor", "stats")
     stats_actor.track_types_flag = True
 
     split_root_folder2 = gate.jobs_split(

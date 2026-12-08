@@ -257,7 +257,7 @@ def run_batch(rad, mode, grid, n, threads, seed, output, data=DATA):
     output = pathlib.Path(output)
     sim = build_simulation(rad, mode, grid, n, threads, seed, output, data)
     sim.run(start_new_process=True)
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     doses = voi_doses(sim.get_actor("dose").dose.get_output_path(), grid, data)
     r = {
         "rad": rad,

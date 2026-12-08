@@ -104,7 +104,7 @@ if __name__ == "__main__":
     We recommend to always add such actor.
     The flag 'track_types_flag' gives more detailed results about the tracks (particle type)
     """ ""
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     """

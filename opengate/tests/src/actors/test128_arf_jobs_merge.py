@@ -96,7 +96,7 @@ def create_simulation(paths, output_dir):
     arf.gpu_mode = utility.get_gpu_mode_for_tests()
     arf.squared_counts.active = True
 
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.output_filename = "stats.txt"
 
     return sim

@@ -24,7 +24,7 @@ if __name__ == "__main__":
     # no source, so a warning will be generated
 
     # add one actor for logger debug
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # default verbose = INFO

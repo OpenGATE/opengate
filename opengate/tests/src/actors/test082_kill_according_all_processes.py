@@ -127,7 +127,7 @@ if __name__ == "__main__":
     sim.g4_commands_before_init.append(s)
 
     #
-    # s = sim.add_actor("SimulationStatisticsActor", "Stats")
+    # s = sim.add_actor("SimulationStatisticsActor", "stats")
     # s.track_types_flag = True
     #
     # # go !

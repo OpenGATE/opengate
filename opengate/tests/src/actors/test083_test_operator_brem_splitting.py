@@ -160,7 +160,7 @@ if __name__ == "__main__":
 
     ##### MODIFIED PHYSICS LIST ###############
 
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
     sim.physics_manager.physics_list_name = "G4EmStandardPhysics_option4"
 

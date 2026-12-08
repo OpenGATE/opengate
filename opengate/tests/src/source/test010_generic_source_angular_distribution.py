@@ -75,7 +75,7 @@ if __name__ == "__main__":
     dose.spacing = [10 * mm, 1 * cm, 10 * mm]
 
     # add stat actor
-    stat = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stat = sim.add_actor("SimulationStatisticsActor", "stats")
     stat.track_types_flag = True
 
     # start simulation

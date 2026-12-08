@@ -117,7 +117,7 @@ if __name__ == "__main__":
     dose.write_to_disk = False  # we don't need to save the images for this test
 
     # add stat actor
-    stat = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stat = sim.add_actor("SimulationStatisticsActor", "stats")
     stat.track_types_flag = True
     stat.write_to_disk = False
 

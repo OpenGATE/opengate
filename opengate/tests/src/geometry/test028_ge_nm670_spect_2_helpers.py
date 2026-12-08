@@ -106,7 +106,7 @@ def create_spect_simu(sim, paths, number_of_threads=1):
     beam3.activity = activity
 
     # add stat actor
-    stats_actor = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats_actor = sim.add_actor("SimulationStatisticsActor", "stats")
     stats_actor.track_types_flag = True
     stats_actor.output_filename = f"stats.txt"
 
@@ -194,7 +194,7 @@ def test_add_proj(sim):
 def test_spect_root(sim, paths):
     # stat
     gate.exception.warning("Compare stats")
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
     stats_ref = utility.read_stats_file(paths.output_ref / "stats.txt")
     is_ok = utility.assert_stats(stats, stats_ref, tolerance=0.08)
@@ -349,7 +349,7 @@ def test_spect_root(sim, paths):
 
 def test_spect_proj(sim, paths, proj, output_ref_folder=None, output_ref_filename=None):
     print()
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     stats.user_output.stats.merged_data.runs = 1  # force to 1 to compare with MT
     print(stats)
     if output_ref_folder is None:

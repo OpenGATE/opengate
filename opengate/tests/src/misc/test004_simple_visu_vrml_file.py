@@ -52,7 +52,7 @@ if __name__ == "__main__":
     sim.run_timing_intervals = [[0, 0.5 * sec], [0.5 * sec, 1.0 * sec]]
 
     # add stat actor
-    sim.add_actor("SimulationStatisticsActor", "Stats")
+    sim.add_actor("SimulationStatisticsActor", "stats")
 
     # start simulation
     # sim.g4_commands_after_init.append("/run/verbose 1")

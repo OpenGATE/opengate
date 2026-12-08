@@ -92,7 +92,7 @@ if __name__ == "__main__":
     # bg = gate_iec.add_background_source(sim, 'iec', 'source_bg', ac / 10, verbose=True)
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.output_filename = "test040_ref_stats.txt"
 
     # store phsp of exiting particles (gamma only)

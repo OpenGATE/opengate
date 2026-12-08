@@ -107,7 +107,7 @@ if __name__ == "__main__":
     source.visualization.size = 2
 
     # actors
-    stats_actor = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats_actor = sim.add_actor("SimulationStatisticsActor", "stats")
 
     # src_info = sim.add_actor('SourceInfoActor', 'src_info')
     # src_info.filename = 'output/sources.root'

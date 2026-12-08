@@ -75,7 +75,7 @@ def simulate(number_of_dynamic_parametrisations=0):
     dose.edep_uncertainty.active = True
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
 
     # go
     sim.run(start_new_process=True)

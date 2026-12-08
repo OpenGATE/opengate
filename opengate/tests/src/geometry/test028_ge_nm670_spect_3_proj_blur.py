@@ -54,7 +54,7 @@ if __name__ == "__main__":
     sim.run()
 
     # print stats
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
 
     # check singles

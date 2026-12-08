@@ -36,7 +36,7 @@ def run_simulation(vrt_mode="analog", activity=5e5, threads=None, skip=False):
     sim = create_simulation(param)
 
     # Stats actor
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     stats.output_filename = f"stats035b_{vrt_mode}.txt"
 
     # Run in a new process

@@ -83,7 +83,7 @@ if __name__ == "__main__":
     dose.translation = [0 * mm, 0 * mm, 1 * mm]
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # verbose

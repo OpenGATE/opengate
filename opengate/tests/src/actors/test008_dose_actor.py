@@ -87,7 +87,7 @@ if __name__ == "__main__":
     dose.edep.keep_data_per_run = True
 
     # add stat actor
-    stat = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stat = sim.add_actor("SimulationStatisticsActor", "stats")
     stat.track_types_flag = True
 
     sim.run_timing_intervals = [

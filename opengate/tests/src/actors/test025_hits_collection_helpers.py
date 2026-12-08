@@ -85,7 +85,7 @@ def create_simulation(nb_threads):
     source.activity = 50000 * Bq
 
     # add stat actor
-    sim.add_actor("SimulationStatisticsActor", "Stats")
+    sim.add_actor("SimulationStatisticsActor", "stats")
 
     # print list of attributes
     am = g4.GateDigiAttributeManager.GetInstance()
@@ -167,7 +167,7 @@ def test_simulation_results(sim):
     """
 
     # Compare stats file
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(f"Number of runs was {stats.counts.runs}. Set to 1 before comparison")
     stats.counts.runs = 1  # force to 1 to compare with gate result
     stats_ref = utility.read_stats_file(paths.gate_output / "stat.txt")

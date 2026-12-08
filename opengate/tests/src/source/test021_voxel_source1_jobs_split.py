@@ -80,7 +80,7 @@ def build_voxel_source_simulation(paths, output_dir, write_dose_to_disk):
     sim.physics_manager.enable_decay = False
     sim.physics_manager.global_production_cuts.all = 1 * mm
 
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.output_filename = "stats.txt"
     stats.track_types_flag = True
 
@@ -96,7 +96,7 @@ def merge_stats_from_jobs(job_folders, output_path):
         child_simulation = gate.create_sim_from_json(
             Path(job_folder) / "simulation.json"
         )
-        job_stats_path = child_simulation.get_actor("Stats").get_output_path()
+        job_stats_path = child_simulation.get_actor("stats").get_output_path()
         job_stats = utility.read_stats_file(job_stats_path)
         merged_stats = (
             job_stats if merged_stats is None else sum_stats(merged_stats, job_stats)

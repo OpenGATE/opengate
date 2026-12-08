@@ -18,7 +18,7 @@ if __name__ == "__main__":
 
     # for later reference, get the actors that were created by the helper function above
     proj_actor = sim.actor_manager.get_actor("Projection")
-    stats = sim.actor_manager.get_actor("Stats")
+    stats = sim.actor_manager.get_actor("stats")
 
     # initialize & start
     sim.run(start_new_process=True)

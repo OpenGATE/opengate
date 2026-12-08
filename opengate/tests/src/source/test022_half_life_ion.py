@@ -112,7 +112,7 @@ if __name__ == "__main__":
     print()
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # hit actor w1
@@ -136,7 +136,7 @@ if __name__ == "__main__":
     sim.run()
 
     # get result
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
 
     # tests

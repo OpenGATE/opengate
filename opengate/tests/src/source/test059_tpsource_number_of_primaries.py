@@ -45,7 +45,7 @@ def run_simulation(
     tps.sorted_spot_generation = sorted_spot_generation
     tps.particle = "proton"
 
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
 
     sim.physics_manager.physics_list_name = "G4EmStandardPhysics_option4"
     sim.physics_manager.set_production_cut("world", "all", 1000 * km)

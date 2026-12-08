@@ -69,7 +69,7 @@ if __name__ == "__main__":
     source.half_life = 0.5 * s
 
     # stats
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # go
@@ -81,7 +81,7 @@ if __name__ == "__main__":
     ]
     sim.run()
 
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
 
     # Comparison with gate simulation

@@ -177,5 +177,5 @@ if __name__ == "__main__":
     """print(f"Output statistics are in {stats.output}")
     print(f"Output edep map is in {dose.output}")
     print(f"vv {ct.image} --fusion {dose.output}")
-    stats = sim.output.get_actor("Stats")
+    stats = sim.output.get_actor("stats")
     print(stats)"""

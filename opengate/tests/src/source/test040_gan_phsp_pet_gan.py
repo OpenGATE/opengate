@@ -174,7 +174,7 @@ def main(dependency="test040_gan_phsp_pet_aref.py"):
     )  # should be "auto" but "cpu" for macOS github actions to avoid mps errors
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.output_filename = "test040_gan_stats.txt"
 
     # phsp actor

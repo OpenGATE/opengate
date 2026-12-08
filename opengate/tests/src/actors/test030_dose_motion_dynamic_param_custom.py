@@ -140,7 +140,7 @@ if __name__ == "__main__":
     dose.edep_uncertainty.active = True
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
 
     # created the translations and rotations which describe the motion of the volume 'fake'
     n = 3

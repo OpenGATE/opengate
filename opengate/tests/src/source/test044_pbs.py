@@ -115,7 +115,7 @@ if __name__ == "__main__":
         count += 1
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # start simulation

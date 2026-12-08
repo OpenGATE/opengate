@@ -175,7 +175,7 @@ if __name__ == "__main__":
     phsp.output_filename = f"test099_processes.root"
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # start simulation
