@@ -39,6 +39,12 @@ class GateSplitCopyIDAttribute;
  * With a SplitCopyIDAttribute (option copy_id_attribute), each clone gets its
  * own copy ID and a particle with a non-zero copy ID is never cloned: a clone
  * that comes back into the attached volume is not cloned again.
+ *
+ * Acceptance (option acceptance_boxes): for each clone, a list of oriented
+ * boxes (in the frame of the clone, after the transform). The clone is
+ * created only if its straight line (from its position, along its direction)
+ * meets one of its boxes: the clones that cannot reach a detector are not
+ * tracked. A clone without boxes is always created.
  */
 
 class GateVolumeExitCloningActor : public GateVActor {
@@ -51,6 +57,15 @@ public:
 
   long GetNumberOfClonedParticles() const { return fNumberOfClonedParticles; }
   long GetNumberOfClones() const { return fNumberOfClones; }
+  long GetNumberOfRejectedClones() const { return fNumberOfRejectedClones; }
+
+  struct AcceptanceBox {
+    G4ThreeVector center;
+    G4RotationMatrix inverse_rotation; // world -> box frame
+    G4ThreeVector half_size;
+  };
+  static bool LineMeetsBox(const G4ThreeVector &x, const G4ThreeVector &d,
+                           const AcceptanceBox &b);
 
 protected:
   std::vector<std::string> fParticleNames;
@@ -64,6 +79,8 @@ protected:
   std::vector<G4RotationMatrix> fRotations;
   std::vector<bool> fHasRotation;
   std::vector<double> fWeights;
+  // acceptance boxes of each clone (empty: no test)
+  std::vector<std::vector<AcceptanceBox>> fAcceptanceBoxes;
   // clone indices of each subset
   std::vector<std::vector<size_t>> fSubsets;
 
@@ -73,6 +90,7 @@ protected:
 
   std::atomic<long> fNumberOfClonedParticles{0};
   std::atomic<long> fNumberOfClones{0};
+  std::atomic<long> fNumberOfRejectedClones{0};
 };
 
 #endif // GateVolumeExitCloningActor_h

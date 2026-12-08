@@ -15,5 +15,7 @@ void init_GateVolumeExitCloningActor(py::module &m) {
       .def(py::init<py::dict &>())
       .def("GetNumberOfClonedParticles",
            &GateVolumeExitCloningActor::GetNumberOfClonedParticles)
-      .def("GetNumberOfClones", &GateVolumeExitCloningActor::GetNumberOfClones);
+      .def("GetNumberOfClones", &GateVolumeExitCloningActor::GetNumberOfClones)
+      .def("GetNumberOfRejectedClones",
+           &GateVolumeExitCloningActor::GetNumberOfRejectedClones);
 }

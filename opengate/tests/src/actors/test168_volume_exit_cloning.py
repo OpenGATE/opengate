@@ -9,6 +9,9 @@ box and one detector. Clones: the gammas that exit the box are cloned to 3
 copies of (box + detector) placed far away, one of them rotated, one with a
 weight 0.5, and with two subsets of events. Each copy must give the analog
 spectrum, times its weight and the fraction of the events of its subsets.
+Then the same with acceptance boxes (the detector of each copy): the clones
+whose line misses the detector are not created, the spectra are unchanged
+(no scatter outside the boxes: vacuum).
 """
 
 import numpy as np
@@ -110,6 +113,17 @@ def run(paths, mode, number_of_primaries):
         clone.weights = [c[2] for c in CLONES]
         clone.subsets = SUBSETS
         clone.copy_id_attribute = copy_id.name
+        if mode == "clone_aa":
+            clone.acceptance_boxes = [
+                [
+                    {
+                        "center": r @ DETECTOR_POSITION + np.array(t),
+                        "size": [1 * cm, 10 * cm, 10 * cm],
+                        "rotation": r,
+                    }
+                ]
+                for t, r, _ in CLONES
+            ]
 
     stats = sim.add_actor("SimulationStatisticsActor", "stats")
     sim.run(start_new_process=True)
@@ -117,7 +131,11 @@ def run(paths, mode, number_of_primaries):
     counts = None
     if clone is not None:
         clone = sim.get_actor("clone")
-        counts = (clone.number_of_cloned_particles, clone.number_of_clones)
+        counts = (
+            clone.number_of_cloned_particles,
+            clone.number_of_clones,
+            clone.number_of_rejected_clones,
+        )
     return [s.get_output_path() for s in singles], [s.name for s in singles], counts
 
 
@@ -140,33 +158,40 @@ if __name__ == "__main__":
     n_primaries = 200000
 
     fa, ta, _ = run(paths, "analog", n_primaries)
-    fc, tc, counts = run(paths, "clone", n_primaries)
-
     bins = np.array([0, 60, 100, 120, 130, 135, 150])
     ha, va = weighted_spectrum(fa[0], ta[0], bins)
 
     is_ok = True
-    for k in range(len(CLONES)):
-        hc, vc = weighted_spectrum(fc[k], tc[k], bins)
-        f = EXPECTED[k]
-        print(f"clone {k} (expected x{f}): bin (keV)  analog x f   clone   z")
-        for i in range(len(bins) - 1):
-            v = f**2 * va[i] + vc[i]
-            if v == 0:
-                continue
-            z = (hc[i] - f * ha[i]) / np.sqrt(v)
-            print(
-                f"  {bins[i]:4.0f}-{bins[i + 1]:4.0f}  {f * ha[i]:9.1f} {hc[i]:9.1f}   {z:+.2f}"
-            )
+    for mode in ("clone", "clone_aa"):
+        fc, tc, counts = run(paths, mode, n_primaries)
+        print(f"== {mode}")
+        for k in range(len(CLONES)):
+            hc, vc = weighted_spectrum(fc[k], tc[k], bins)
+            f = EXPECTED[k]
+            print(f"clone {k} (expected x{f}): bin (keV)  analog x f   clone   z")
+            for i in range(len(bins) - 1):
+                v = f**2 * va[i] + vc[i]
+                if v == 0:
+                    continue
+                z = (hc[i] - f * ha[i]) / np.sqrt(v)
+                print(
+                    f"  {bins[i]:4.0f}-{bins[i + 1]:4.0f}  {f * ha[i]:9.1f} {hc[i]:9.1f}   {z:+.2f}"
+                )
+                is_ok = is_ok and abs(z) < 4
+            z = (hc.sum() - f * ha.sum()) / np.sqrt(f**2 * va.sum() + vc.sum())
+            print(f"  total      {f * ha.sum():9.1f} {hc.sum():9.1f}   {z:+.2f}")
             is_ok = is_ok and abs(z) < 4
-        z = (hc.sum() - f * ha.sum()) / np.sqrt(f**2 * va.sum() + vc.sum())
-        print(f"  total      {f * ha.sum():9.1f} {hc.sum():9.1f}   {z:+.2f}")
-        is_ok = is_ok and abs(z) < 4
 
-    # each cloned gamma gives 2 clones (subsets of 2), never cloned again
-    n_cloned, n_clones = counts
-    print(f"cloned gammas {n_cloned}, clones {n_clones}")
-    # (the original is killed: at most one cloned gamma per event)
-    is_ok = is_ok and 0 < n_cloned <= n_primaries and n_clones == 2 * n_cloned
+        # each cloned gamma gives 2 clones (subsets of 2), never cloned again;
+        # with the acceptance boxes most of them are not created
+        n_cloned, n_clones, n_rejected = counts
+        print(f"cloned gammas {n_cloned}, clones {n_clones}, rejected {n_rejected}")
+        # (the original is killed: at most one cloned gamma per event)
+        is_ok = is_ok and 0 < n_cloned <= n_primaries
+        is_ok = is_ok and n_clones + n_rejected == 2 * n_cloned
+        if mode == "clone":
+            is_ok = is_ok and n_rejected == 0
+        else:
+            is_ok = is_ok and n_rejected > n_clones
 
     utility.test_ok(is_ok)
