@@ -244,6 +244,34 @@ Reference
 .. autoclass:: opengate.auxiliary_attributes.UnscatteredPrimaryAttribute
 
 
+SplitCopyIDAttribute
+--------------------
+
+Description
+~~~~~~~~~~~
+
+Identifies the copies created by a splitting (:class:`~.opengate.actors.biasingactors.VolumeEntrySplittingActor`, option ``copy_id_attribute``), so that the digitizer processes each copy as a separate history (option ``group_by_attribute`` of the adder and readout actors).
+
+Returned values:
+
+- ``0``: the track does not descend from a copy
+- otherwise: the TrackID of the copy that starts the lineage of the track (a copy and all its descendants have the same value; the original particle keeps its value)
+
+Example:
+
+.. code-block:: python
+
+   copy_id = sim.activate_auxiliary_attribute("SplitCopyIDAttribute", "copy_id")
+   split.copy_id_attribute = copy_id.name
+   hc.attributes = hc.attributes + [copy_id.name]
+   sc.group_by_attribute = copy_id.name
+
+Reference
+~~~~~~~~~
+
+.. autoclass:: opengate.auxiliary_attributes.SplitCopyIDAttribute
+
+
 ParticleAncestorAttribute
 -------------------------
 

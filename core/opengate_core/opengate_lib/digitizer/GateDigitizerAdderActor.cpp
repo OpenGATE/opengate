@@ -47,6 +47,7 @@ void GateDigitizerAdderActor::InitializeUserInfo(py::dict &user_info) {
   // option
   fTimeDifferenceFlag = DictGetBool(user_info, "time_difference");
   fNumberOfHitsFlag = DictGetBool(user_info, "number_of_hits");
+  fGroupByAttributeName = DictGetStr(user_info, "group_by_attribute");
 
   // optional policies for some attributes: {attribute name: policy}
   fAttributePolicies.InitializeUserInfo(user_info, "GateDigitizerAdderActor");
@@ -82,6 +83,19 @@ void GateDigitizerAdderActor::StartSimulationAction() {
   CheckRequiredAttribute(fInputDigiCollection, "PostPosition");
   CheckRequiredAttribute(fInputDigiCollection, "PreStepUniqueVolumeID");
   CheckRequiredAttribute(fInputDigiCollection, "GlobalTime");
+  if (!fGroupByAttributeName.empty()) {
+    CheckRequiredAttribute(fInputDigiCollection, fGroupByAttributeName);
+    const auto type =
+        fInputDigiCollection->GetDigiAttribute(fGroupByAttributeName)
+            ->GetDigiAttributeType();
+    if (type != 'I') {
+      std::ostringstream oss;
+      oss << "Error in GateDigitizerAdderActor '" << fActorName
+          << "': group_by_attribute '" << fGroupByAttributeName
+          << "' must be an int attribute.";
+      Fatal(oss.str());
+    }
+  }
 
   // attributes with a policy
   fAttributePolicies.Check(
@@ -136,6 +150,8 @@ void GateDigitizerAdderActor::DigitInitialize(
     lr.fInputIter.TrackAttribute("Weight", &l.weight);
     fWeightsAreUsedFlag = true;
   }
+  if (!fGroupByAttributeName.empty())
+    lr.fInputIter.TrackAttribute(fGroupByAttributeName, &l.group);
 }
 
 void GateDigitizerAdderActor::EndOfEventAction(const G4Event *event) {
@@ -200,6 +216,11 @@ void GateDigitizerAdderActor::AddDigiPerVolume() const {
     // this copies the bit pattern of the double into the uint64_t.
     std::memcpy(&key.weightBits, l.weight, sizeof(double));
   }
+
+  // 3. Optional group (e.g. the copies of a splitting)
+  key.group = 0;
+  if (!fGroupByAttributeName.empty())
+    key.group = *l.group;
 
   // Find or create an entry in the map for this unique key.
   if (l.fMapOfDigiInVolume.find(key) == l.fMapOfDigiInVolume.end()) {

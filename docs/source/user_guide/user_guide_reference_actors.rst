@@ -809,6 +809,12 @@ All the other attributes of the single are copied from one of its hits: the hit 
    # sc.policy = "EnergyWinnerPosition"
    sc.group_volume = crystal.name
 
+Hits with different weights are never added together (variance reduction methods). With the option `group_by_attribute` (the name of an int attribute of the hits), the hits of an event are also grouped by the value of this attribute. It is used with a splitting (:class:`~.opengate.actors.biasingactors.VolumeEntrySplittingActor`): the copies of one particle in one volume have the same weight, and must be processed as separate histories, not added together (see the :class:`~.opengate.auxiliary_attributes.SplitCopyIDAttribute`).
+
+.. code-block:: python
+
+   sc.group_by_attribute = "copy_id"
+
 .. note:: This actor is only triggered at the end of an event, so the `attached_to` volume has no effect. Examples are available in `test 037 <https://github.com/OpenGATE/opengate/blob/master/opengate/tests/src/actors/>`_ .
 
 Reference
@@ -867,7 +873,7 @@ The pads can be smaller than the pitch (:attr:`pad_size`, gaps between the pads)
 
 By default the tables are computed at the start of the simulation (about 1.5 s, cached and shared by actors with the same parameters) from the weighting potential of one pad (Shockley-Ramo), the mean drift paths of the electrons (:attr:`electron_mean_path`, infinite: no trapping) and of the holes (:attr:`hole_mean_path`, 0: the holes do not move), and the sigma of a Gaussian charge cloud (:attr:`charge_cloud_sigma`). The charge cloud term is separable and is given to the actor as three fine 1D tables (share of the cloud on the pad along x and y, share of the electrons that reach the anode along z): the actor adds ``(cloud_x(dx) cloud_y(dy) - own) cloud_z(z)`` to the interpolated value (``own``: 1 for the pixel of the hit, 0 for the neighbours), since the 3D grid cannot resolve the edge of the pad for a cloud of ~0.1 mm. With the default values, ``eta_own = 1 - phi`` and ``eta_neighbour = -phi`` (``phi``: weighting potential of the pixel at the hit position). See :mod:`opengate.actors.chargeinduction`. The tables can also be given by the user (:attr:`tables`: a dict or a ``.npz`` file with the keys ``z``, ``x``, ``y``, ``eta_own``, ``eta_neighbour``). With ``tables = "unit"`` and ``neighbours = 0``, the actor is a plain readout by pixel (sum of the deposits per pixel).
 
-Output attributes: ``TotalEnergyDeposit`` (the signal), ``PostPosition`` (centre of the pixel, global), ``PostPositionLocal`` (centre of the pixel, local, z = 0), ``PixelIndexX``, ``PixelIndexY``, ``GlobalTime`` (earliest time of the hits contributing to the pixel). The option :attr:`attribute_policies` works as for the :class:`~.opengate.actors.digitizers.DigitizerAdderActor` (``max``, ``min``, ``first``, ``last``, ``energy_winner``; here ``energy_winner`` is the hit with the largest contribution to the signal of the pixel). All other attributes are copied from the hit with the largest contribution to the pixel.
+Output attributes: ``TotalEnergyDeposit`` (the signal), ``PostPosition`` (centre of the pixel, global), ``PostPositionLocal`` (centre of the pixel, local, z = 0), ``PixelIndexX``, ``PixelIndexY``, ``GlobalTime`` (earliest time of the hits contributing to the pixel). The options :attr:`group_by_attribute` (copies of a splitting) and :attr:`attribute_policies` work as for the :class:`~.opengate.actors.digitizers.DigitizerAdderActor` (``max``, ``min``, ``first``, ``last``, ``energy_winner``; here ``energy_winner`` is the hit with the largest contribution to the signal of the pixel). All other attributes are copied from the hit with the largest contribution to the pixel.
 
 .. code-block:: python
 
@@ -1375,6 +1381,46 @@ Reference
 ~~~~~~~~~
 
 .. autoclass:: opengate.actors.biasingactors.BremsstrahlungSplittingActor
+
+VolumeEntrySplittingActor
+-------------------------
+
+Description
+~~~~~~~~~~~
+
+Geometrical splitting at the entry of some volumes. When a particle enters one of the ``split_volumes`` (or one of their daughters) from outside of them, it is split into ``splitting_factor`` copies: the particle itself, with its weight divided by the splitting factor, and the other copies, added as secondaries at the same point, with the same direction, energy, polarization, time and weight. Only the selected ``particles`` (default: gamma) within the energy range (``min_energy``, ``max_energy``) are split. A particle that leaves the split volumes and enters them again is split again.
+
+The actor is attached to a volume that contains the split volumes (their mother, or the world): the split happens at the end of the step that reaches the split volume, so that all the steps inside have the new weight. It is a plain actor, not a Geant4 biasing operator: the physics list is not changed.
+
+Typical use: the crystal of a detector with a low efficiency. Many particles reach the detector without being detected; splitting those that reach the crystal reduces the variance due to the interactions in the crystal, at the cost of tracking the copies there.
+
+The copies of one particle in one crystal must not be added together by the digitizer (the adder sums the hits of an event per volume and per weight, and the copies have the same weight). Each copy must be identified with a :class:`~.opengate.auxiliary_attributes.SplitCopyIDAttribute`, stored in the hits, and used by the adder, readout or charge induction actor with the option ``group_by_attribute``:
+
+.. code-block:: python
+
+    copy_id = sim.activate_auxiliary_attribute("SplitCopyIDAttribute", "copy_id")
+
+    split = sim.add_actor("VolumeEntrySplittingActor", "split")
+    split.attached_to = "head"
+    split.split_volumes = ["crystal"]
+    split.splitting_factor = 10
+    split.copy_id_attribute = copy_id.name
+
+    hc = sim.add_actor("DigitizerHitsCollectionActor", "hits")
+    hc.attached_to = "crystal"
+    hc.attributes = ["TotalEnergyDeposit", "PostPosition", "PreStepUniqueVolumeID",
+                     "GlobalTime", "Weight", copy_id.name]
+
+    sc = sim.add_actor("DigitizerAdderActor", "singles")
+    sc.input_digi_collection = hc.name
+    sc.group_by_attribute = copy_id.name
+
+The singles then have the weight 1 / splitting_factor: the counts are the sum of the weights. Without the grouping, the copies are added together into wrong singles (e.g. with twice the energy of the photon). See `test167 <https://github.com/OpenGATE/opengate/blob/master/opengate/tests/src/actors/test167_volume_entry_splitting.py>`_.
+
+Reference
+~~~~~~~~~
+
+.. autoclass:: opengate.actors.biasingactors.VolumeEntrySplittingActor
 
 Free Flight Actors and Directional Biasing
 ------------------------------------------

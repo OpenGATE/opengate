@@ -376,6 +376,15 @@ class DigitizerAdderActor(DigitizerWithRootOutput, g4.GateDigitizerAdderActor):
                 "doc": "FIXME",
             },
         ),
+        "group_by_attribute": (
+            "",
+            {
+                "doc": "Name of an int attribute of the input digi (empty: none). The digi of "
+                "an event are also grouped by its value: with the SplitCopyIDAttribute, "
+                "the copies of a splitting (e.g. VolumeEntrySplittingActor) are added "
+                "separately, as separate histories.",
+            },
+        ),
         "skip_attributes": (
             [],
             {
@@ -1815,6 +1824,14 @@ class DigitizerChargeInductionActor(
             {
                 "doc": "0: only the pixel of the hit gets a signal; 1: also the 8 pixels around (3 x 3).",
                 "allowed_values": (0, 1),
+            },
+        ),
+        "group_by_attribute": (
+            "",
+            {
+                "doc": "Name of an int attribute of the input digi (empty: none). The hits of "
+                "an event are also grouped by its value: with the SplitCopyIDAttribute, the "
+                "copies of a splitting give separate signals (as the adder option).",
             },
         ),
         "electron_mean_path": (

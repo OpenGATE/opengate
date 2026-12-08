@@ -701,6 +701,113 @@ class LastVertexInteractionSplittingActor(
     #     return result
 
 
+class VolumeEntrySplittingActor(ActorBase, g4.GateVolumeEntrySplittingActor):
+    """
+    Geometrical splitting at the entry of some volumes (not a Geant4 biasing
+    operator: no change of the physics list is needed).
+
+    The actor is attached to a volume that contains the split volumes (their
+    mother, or the world). When a particle enters one of the split volumes
+    (or one of their daughters) from outside of them, and if it is of a
+    selected type and within the energy range, it is split into
+    ``splitting_factor`` copies: the particle itself, with its weight divided
+    by the splitting factor, and the other copies added as secondaries at the
+    same point, same direction, energy, polarization and time, with the same
+    weight. A particle that leaves the split volumes and enters them again is
+    split again.
+
+    The copies of one particle in one sensitive volume must not be added
+    together by the digitizer: activate a ``SplitCopyIDAttribute``, give its
+    name in ``copy_id_attribute``, add it to the attributes of the hits and
+    set ``group_by_attribute`` of the adder (or readout) actor to this name.
+    """
+
+    # hints for IDE
+    split_volumes: list
+    splitting_factor: int
+    particles: list
+    min_energy: float
+    max_energy: float
+    copy_id_attribute: str
+
+    user_info_defaults = {
+        "split_volumes": (
+            [],
+            {
+                "doc": "Names of the volumes at whose entry the particles are split "
+                "(their daughters are included). The actor must be attached to a volume "
+                "that contains them (e.g. their mother or the world).",
+            },
+        ),
+        "splitting_factor": (
+            1,
+            {
+                "doc": "Number of copies of a split particle (the particle itself included).",
+            },
+        ),
+        "particles": (
+            ["gamma"],
+            {
+                "doc": "Particles to split ('all' for all particles).",
+                "setter_hook": _setter_hook_particles,
+            },
+        ),
+        "min_energy": (
+            0,
+            {
+                "doc": "Only the particles with an energy above this value are split.",
+            },
+        ),
+        "max_energy": (
+            float("inf"),
+            {
+                "doc": "Only the particles with an energy below this value are split.",
+            },
+        ),
+        "copy_id_attribute": (
+            "",
+            {
+                "doc": "Name of an active SplitCopyIDAttribute: the new copies are "
+                "identified by it (empty: none).",
+            },
+        ),
+    }
+
+    def __init__(self, *args, **kwargs):
+        ActorBase.__init__(self, *args, **kwargs)
+        self.number_of_split_particles = 0
+        self.__initcpp__()
+
+    def __initcpp__(self):
+        g4.GateVolumeEntrySplittingActor.__init__(self, self.user_info)
+        self.AddActions(
+            {"StartSimulationAction", "EndSimulationAction", "SteppingAction"}
+        )
+
+    def initialize(self):
+        ActorBase.initialize(self)
+        attached = (
+            [self.attached_to]
+            if isinstance(self.attached_to, str)
+            else self.attached_to
+        )
+        for v in self.split_volumes:
+            if v in attached:
+                fatal(
+                    f"VolumeEntrySplittingActor '{self.name}': the split volume '{v}' "
+                    f"cannot be the attached volume (the entering steps are outside of it). "
+                    f"Attach the actor to a volume that contains it (its mother, the world)."
+                )
+        self.InitializeUserInfo(self.user_info)
+        self.InitializeCpp()
+
+    def StartSimulationAction(self):
+        g4.GateVolumeEntrySplittingActor.StartSimulationAction(self)
+
+    def EndSimulationAction(self):
+        self.number_of_split_particles = self.GetNumberOfSplitParticles()
+
+
 process_cls(GenericBiasingActorBase)
 process_cls(SplitProcessActorBase)
 process_cls(BremsstrahlungSplittingActor)
@@ -709,3 +816,4 @@ process_cls(ActorOutputScatterSplittingFreeFlightActor)
 process_cls(ScatterSplittingFreeFlightActor)
 process_cls(LastVertexInteractionSplittingActor)
 process_cls(ActorOutputLastVertexInteractionSplittingActor)
+process_cls(VolumeEntrySplittingActor)
