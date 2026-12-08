@@ -75,7 +75,7 @@ def create_pet_simulation(sim, paths, debug=False, create_mat=False):
     # source.energy.type = "F18"  # this is the correct F18 e+ source
 
     # add stat actor
-    s = sim.add_actor("SimulationStatisticsActor", "Stats")
+    s = sim.add_actor("SimulationStatisticsActor", "stats")
     s.track_types_flag = True
 
     # set user hook function

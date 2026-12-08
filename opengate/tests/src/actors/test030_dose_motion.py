@@ -74,7 +74,7 @@ if __name__ == "__main__":
     dose.edep_uncertainty.active = True
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
 
     # motion
     translations = []

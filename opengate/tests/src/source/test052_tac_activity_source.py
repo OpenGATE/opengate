@@ -60,7 +60,7 @@ if __name__ == "__main__":
     s1.tac_activities = activities
 
     # stats
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # phsp actor for timing

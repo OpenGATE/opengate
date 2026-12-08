@@ -71,7 +71,7 @@ The general structure of a GATE 10 simulation script follows this simple example
        source.energy.mono = 240 * gate.g4_units.MeV
        # ...
 
-       stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+       stats = sim.add_actor("SimulationStatisticsActor", "stats")
 
        sim.run()
 

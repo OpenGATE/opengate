@@ -108,7 +108,7 @@ def build_dynamic_voxel_simulation(
     dose.translation = [2 * mm, 3 * mm, -2 * mm]
     dose.hit_type = "random"
 
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.output_filename = "stats.txt"
     stats.track_types_flag = True
 
@@ -158,7 +158,7 @@ def merge_stats_from_jobs(job_folders, output_path):
         child_simulation = gate.create_sim_from_json(
             Path(job_folder) / "simulation.json"
         )
-        job_stats_path = child_simulation.get_actor("Stats").get_output_path()
+        job_stats_path = child_simulation.get_actor("stats").get_output_path()
         job_stats = utility.read_stats_file(job_stats_path)
         merged_stats = (
             job_stats if merged_stats is None else sum_stats(merged_stats, job_stats)

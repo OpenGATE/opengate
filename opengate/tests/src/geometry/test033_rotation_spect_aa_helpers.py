@@ -104,7 +104,7 @@ def create_test(sim, version, nb_thread=1):
     sources.append(source2)
 
     # add stat actor
-    stat = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stat = sim.add_actor("SimulationStatisticsActor", "stats")
     stat.output_filename = f"test033_stats_{version}.txt"
 
     # add default digitizer (it is easy to change parameters if needed)
@@ -133,7 +133,7 @@ def create_test(sim, version, nb_thread=1):
 
 
 def evaluate_test(sim, sources, itol, ref_skipped):
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
     # ref with _noaa
     # stats.write(paths.output_ref / "test033_stats.txt")

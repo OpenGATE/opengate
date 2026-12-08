@@ -65,7 +65,7 @@ if __name__ == "__main__":
     source.activity = 5000 * Bq
 
     # add stat actor
-    sim.add_actor("SimulationStatisticsActor", "Stats")
+    sim.add_actor("SimulationStatisticsActor", "stats")
 
     # hits collection
     hc = sim.add_actor("DigitizerHitsCollectionActor", "Hits")
@@ -107,7 +107,7 @@ if __name__ == "__main__":
 
     # stat
     gate.exception.warning("Compare stats")
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
     print(f"Number of runs was {stats.counts.runs}. Set to 1 before comparison")
     stats.counts.runs = 1  # force to 1

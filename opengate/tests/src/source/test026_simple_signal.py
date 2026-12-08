@@ -44,7 +44,7 @@ if __name__ == "__main__":
     source.activity = 200000 * Bq
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # start simulation
@@ -52,7 +52,7 @@ if __name__ == "__main__":
     sim.run()
 
     # get result
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
 
     # gate_test4_simulation_stats_actor
     # Gate mac/main.mac

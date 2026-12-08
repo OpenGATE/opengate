@@ -54,7 +54,7 @@ if __name__ == "__main__":
     dose.filter = (F.ParticleName == "e-") & (F.KineticEnergy > 100 * keV)
 
     # add stat actor
-    stat = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stat = sim.add_actor("SimulationStatisticsActor", "stats")
     stat.track_types_flag = True
     stat.filter = F.ParticleName == "gamma"
 

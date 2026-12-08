@@ -98,7 +98,7 @@ if __name__ == "__main__":
     dose_actor.hit_type = "random"
 
     # add stat actor
-    stats_actor = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats_actor = sim.add_actor("SimulationStatisticsActor", "stats")
     stats_actor.track_types_flag = True
 
     # print info

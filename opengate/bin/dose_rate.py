@@ -284,7 +284,7 @@ def go(
         param_e.output_folder = str(out_e)
         sim_e = create_simulation(param_e)
         sim_e.run(start_new_process=True)
-        stats_e = sim_e.get_actor("Stats")
+        stats_e = sim_e.get_actor("stats")
         if stats_e:
             print(stats_e)
 
@@ -296,7 +296,7 @@ def go(
         param_gamma.output_folder = str(out_gamma)
         sim_gamma = create_simulation(param_gamma)
         sim_gamma.run(start_new_process=True)
-        stats_gamma = sim_gamma.get_actor("Stats")
+        stats_gamma = sim_gamma.get_actor("stats")
         if stats_gamma:
             print(stats_gamma)
 
@@ -327,7 +327,7 @@ def go(
         sim = create_simulation(param)
         sim.run(start_new_process=True)
 
-        stats = sim.get_actor("Stats")
+        stats = sim.get_actor("stats")
         if stats:
             print(stats)
         print(f"\nDone. Results saved in: {out_dir}")

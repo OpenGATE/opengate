@@ -64,7 +64,7 @@ def create_simulation(sim, threads=1, singles_name="Singles", fname_suffix=""):
     # source.energy.type = "F18"  # this is the correct F18 e+ source
 
     # add stat actor
-    s = sim.add_actor("SimulationStatisticsActor", "Stats")
+    s = sim.add_actor("SimulationStatisticsActor", "stats")
     s.track_types_flag = True
 
     # timing

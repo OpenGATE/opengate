@@ -115,7 +115,7 @@ if __name__ == "__main__":
         count += 1
 
     # add stat actor
-    s = sim.add_actor("SimulationStatisticsActor", "Stats")
+    s = sim.add_actor("SimulationStatisticsActor", "stats")
     s.track_types_flag = True
 
     print(sim.source_manager.dump_sources())
@@ -124,7 +124,7 @@ if __name__ == "__main__":
     sim.run()
 
     # print results at the end
-    stat = sim.get_actor("Stats")
+    stat = sim.get_actor("stats")
     print(stat)
 
     print("Start to analyze data")

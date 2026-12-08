@@ -48,7 +48,7 @@ if __name__ == "__main__":
     sim.run_timing_intervals = [[0, 0.5 * sec], [0.5 * sec, 1 * sec]]
 
     # add stat actor
-    sim.add_actor("SimulationStatisticsActor", "Stats")
+    sim.add_actor("SimulationStatisticsActor", "stats")
 
     # verbose
     # sim.g4_apply_command('/tracking/verbose 0')
@@ -59,7 +59,7 @@ if __name__ == "__main__":
     # start simulation
     sim.run()
 
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
     print("-" * 80)
 

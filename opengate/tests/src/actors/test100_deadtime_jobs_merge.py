@@ -108,7 +108,7 @@ def create_split_run_simulation(output_dir):
 
     # Keep all output relative to sim.output_dir so the split children and the
     # merged live simulation write into their own expected locations.
-    sim.get_actor("Stats").output_filename = "stats.txt"
+    sim.get_actor("stats").output_filename = "stats.txt"
     sim.get_actor("Singles_before_deadtime").output_filename = "output_singles.root"
     sim.get_actor("Singles_after_deadtime").output_filename = "output_singles.root"
     return sim, dt

@@ -37,7 +37,7 @@ if __name__ == "__main__":
     source.number_of_primaries = 20000
 
     # add stat actor
-    sim.add_actor("SimulationStatisticsActor", "Stats")
+    sim.add_actor("SimulationStatisticsActor", "stats")
 
     # verbose (WARNING : sim.g4_verbose must be True !)
     sim.g4_commands_after_init.append("/tracking/verbose 0")
@@ -51,7 +51,7 @@ if __name__ == "__main__":
     sim.run()
 
     # get results
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print("Simulation seed:", sim.current_random_seed)
     print(stats)
 

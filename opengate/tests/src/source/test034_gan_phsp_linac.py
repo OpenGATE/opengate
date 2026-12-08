@@ -81,7 +81,7 @@ if __name__ == "__main__":
     )  # should be "auto" but "cpu" for macOS github actions to avoid mps errors
 
     # add stat actor
-    s = sim.add_actor("SimulationStatisticsActor", "Stats")
+    s = sim.add_actor("SimulationStatisticsActor", "stats")
     s.track_types_flag = True
 
     # PhaseSpace Actor
@@ -113,7 +113,7 @@ if __name__ == "__main__":
 
     # print results
     gate.exception.warning(f"Check stats")
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
     stats_ref = utility.read_stats_file(paths.gate / "stats.txt")
     is_ok = utility.assert_stats(stats, stats_ref, 0.10)

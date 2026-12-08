@@ -140,7 +140,7 @@ def go(
     t0 = time.time()
     sim.run(start_new_process=True)
     wall = time.time() - t0
-    cnt = sim.get_actor("Stats").counts
+    cnt = sim.get_actor("stats").counts
     s = gate.g4_units.s
     summary = {
         "name": name,

@@ -120,7 +120,7 @@ def simulate(number_of_threads=1, start_new_process=False):
     print(sim.physics_manager.dump_production_cuts())
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # Set the hook function user_fct_after_init

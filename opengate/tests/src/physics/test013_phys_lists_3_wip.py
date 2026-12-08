@@ -49,7 +49,7 @@ if __name__ == "__main__":
     sim.run()
 
     # Gate mac/main_3.mac
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     stats_ref = utility.read_stats_file(paths.gate_output / "stat_3.txt")
     is_ok = utility.assert_stats(stats, stats_ref, tolerance=0.1)
 

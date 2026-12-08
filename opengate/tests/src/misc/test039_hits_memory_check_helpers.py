@@ -69,7 +69,7 @@ def create_simu(nb_threads, paths):
     source.activity = 200000 * Bq
 
     # add stat actor
-    sim.add_actor("SimulationStatisticsActor", "Stats")
+    sim.add_actor("SimulationStatisticsActor", "stats")
 
     # hits collection
     hc = sim.add_actor("DigitizerHitsCollectionActor", "Hits")
@@ -182,7 +182,7 @@ def create_simu(nb_threads, paths):
 
 def test_results(sim, paths):
     # Compare stats file
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     # stats.write(paths.output_ref / 'test039_stats.txt')
     print(stats)
     stats_ref = utility.read_stats_file(paths.output_ref / "test039_stats.txt")

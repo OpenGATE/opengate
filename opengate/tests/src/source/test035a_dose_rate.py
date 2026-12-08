@@ -34,7 +34,7 @@ if __name__ == "__main__":
     sim = create_simulation(param)
 
     # stats
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     stats.output_filename = "stats035.txt"
 
     # Change source to alpha to get quick high local dose

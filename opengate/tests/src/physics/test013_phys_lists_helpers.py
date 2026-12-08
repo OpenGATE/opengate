@@ -81,7 +81,7 @@ def create_pl_sim():
     source.activity = 2000 * Bq
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     sim.user_hook_after_init = check_production_cuts

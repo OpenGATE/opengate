@@ -42,7 +42,7 @@ if __name__ == "__main__":
     source.activity = 200000 * Bq
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
 
     # print before init
     print(sim)

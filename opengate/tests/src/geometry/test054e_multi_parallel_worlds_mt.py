@@ -120,7 +120,7 @@ if __name__ == "__main__":
         "PostPosition",
     ]
 
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # Physics

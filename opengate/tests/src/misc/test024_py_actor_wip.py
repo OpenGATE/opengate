@@ -37,13 +37,13 @@ if __name__ == "__main__":
     source.activity = 200000 * Bq
 
     # add stat actor
-    sim.add_actor("SimulationStatisticsActor", "Stats")
+    sim.add_actor("SimulationStatisticsActor", "stats")
     sim.add_actor("TestActor", "Stats2")
 
     # run simulation
     sim.run()
 
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
     print("-" * 50)
 

@@ -168,7 +168,7 @@ def create_simulation(sim, paths, colli="lehr", version=""):
     # gsource.direction.angular_acceptance.enable_intersection_check = True
 
     # add stat actor
-    stat = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stat = sim.add_actor("SimulationStatisticsActor", "stats")
     stat.output_filename = f"test038_gan_stats{version}.txt"
 
     # add default digitizer (it is easy to change parameters if needed)
@@ -220,7 +220,7 @@ def analyze_results(sim, paths, all_cond):
     print(f"Source, nb of skipped particles (absorbed) : {s.total_skipped_events}")
     print(f"Source, nb of zeros   particles (absorbed) : {s.total_zero_events}")
 
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
     stats.counts.events += s.total_skipped_events
     stats_ref = utility.read_stats_file(paths.output_ref / "test038_ref_stats.txt")

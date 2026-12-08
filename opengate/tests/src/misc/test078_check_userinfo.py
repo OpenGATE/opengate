@@ -72,7 +72,7 @@ if __name__ == "__main__":
     source.number_of_primaries = 20
 
     # test wrong attributes
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
     try:
         stats.mother = "nothing"

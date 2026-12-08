@@ -402,7 +402,7 @@ def create_simulation(param):
     dose.dose.active = True
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
     stats.output_filename = "stats.txt"
     stats.stats.write_to_disk = True

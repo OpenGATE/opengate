@@ -32,7 +32,7 @@ if __name__ == "__main__":
     print("here")
 
     # test the output
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     is_ok = utility.assert_images(
         paths.output_ref / "proj1.mha",
         proj.get_output_path("counts"),

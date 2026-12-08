@@ -217,7 +217,7 @@ if __name__ == "__main__":
             src2 = add_phsp_source(np.zeros(nb_run) + nb_part, "n", "plan_src_2")
             src2.phsp_file = paths.output / f"test096_src_plan_src_2.root"
 
-        stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+        stats = sim.add_actor("SimulationStatisticsActor", "stats")
         sim.run(True)
         print(stats)
 

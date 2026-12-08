@@ -163,7 +163,7 @@ if __name__ == "__main__":
     source.energy.mono = mean_E
     source.energy.sigma_gauss = std_dev_E
 
-    s = sim.add_actor("SimulationStatisticsActor", "Stats")
+    s = sim.add_actor("SimulationStatisticsActor", "stats")
     # s.track_types_flag = True
 
     # add phase space plan
@@ -208,7 +208,7 @@ if __name__ == "__main__":
     output = sim.output
 
     # print results
-    stats = output.get_actor("Stats")
+    stats = output.get_actor("stats")
     h = output.get_actor("PhaseSpace")
     d = output.get_actor("dose")
     print(stats)

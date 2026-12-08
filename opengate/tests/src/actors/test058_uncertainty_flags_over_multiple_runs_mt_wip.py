@@ -109,7 +109,7 @@ def run_simulation(n_runs, n_part_tot, n_threads, uncertainty_type="uncertainty"
         # dose.ste_of_mean = True  # currently not available
 
     # add stat actor
-    stat = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stat = sim.add_actor("SimulationStatisticsActor", "stats")
     stat.track_types_flag = True
     stat.output_filename = "stats066.txt"
 

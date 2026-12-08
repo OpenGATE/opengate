@@ -94,7 +94,7 @@ def build_tac_activity_simulation(output_dir):
     source.tac_times = times
     source.tac_activities = activities
 
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.output_filename = "stats.txt"
     stats.track_types_flag = True
 

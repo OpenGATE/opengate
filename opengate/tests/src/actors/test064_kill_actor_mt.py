@@ -66,7 +66,7 @@ if __name__ == "__main__":
     source2.number_of_primaries = n
 
     # stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # add phase space plan

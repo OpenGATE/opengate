@@ -67,7 +67,7 @@ def go(grid, nav, tol, mode, n, threads, seed, hit, split, tag):
     t0 = time.time()
     sim.run(start_new_process=SUBPROC)
     wall = time.time() - t0
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     c = stats.counts
     s = gate.g4_units.s
     summary = {

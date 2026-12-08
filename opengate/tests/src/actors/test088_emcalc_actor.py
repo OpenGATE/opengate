@@ -64,7 +64,7 @@ em_calc.material = "G4_WATER"
 em_calc.nominal_energies = [10, 1e2, 1e3]
 em_calc.savefile_path = paths.output / "dedx_table_H.txt"
 
-stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+stats = sim.add_actor("SimulationStatisticsActor", "stats")
 stats.track_types_flag = True
 
 sim.run()

@@ -57,7 +57,7 @@ if __name__ == "__main__":
     sim.user_hook_after_init = check_production_cuts
     sim.run()
 
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
 
     # gate_test4_simulation_stats_actor
     # Gate mac/main_4.mac

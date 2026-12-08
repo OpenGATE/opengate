@@ -84,7 +84,7 @@ if __name__ == "__main__":
     source.direction.momentum = [0, 0, 1]
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     hc = sim.add_actor("DigitizerHitsCollectionActor", "Hits")

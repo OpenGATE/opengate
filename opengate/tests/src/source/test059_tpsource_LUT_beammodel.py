@@ -178,7 +178,7 @@ def run_simulation(root_output_file, beamline, spot_energy=150 * MeV):
     tps.gantry_rot_axis = "x"
     tps.particle = "proton"
 
-    stat = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stat = sim.add_actor("SimulationStatisticsActor", "stats")
     stat.track_types_flag = True
     sim.run(start_new_process=False)
     print(stat)

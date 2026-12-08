@@ -141,7 +141,7 @@ if __name__ == "__main__":
     # add dose actor
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     sim.run()
     print(stats)
 

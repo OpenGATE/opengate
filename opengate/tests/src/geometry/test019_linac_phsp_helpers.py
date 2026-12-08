@@ -68,7 +68,7 @@ def init_test019(nt, version):
     source.activity = 5000 * Bq
 
     # add stat actor
-    s = sim.add_actor("SimulationStatisticsActor", "Stats")
+    s = sim.add_actor("SimulationStatisticsActor", "stats")
     s.track_types_flag = True
 
     # PhaseSpace Actor
@@ -120,7 +120,7 @@ def run_test019(sim):
     sim.run()
 
     # print results
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
 
     h = sim.get_actor("PhaseSpace")
@@ -242,7 +242,7 @@ def create_simu_test019_phsp_source(sim, version):
     source.verbose_batch = True
 
     # add stat actor
-    s = sim.add_actor("SimulationStatisticsActor", "Stats")
+    s = sim.add_actor("SimulationStatisticsActor", "stats")
     s.track_types_flag = True
 
     # PhaseSpace Actor
@@ -302,7 +302,7 @@ def create_simu_test019_phsp_source(sim, version):
 
 def analyse_test019_phsp_source(sim):
     # print results
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
 
     # print source phsp info

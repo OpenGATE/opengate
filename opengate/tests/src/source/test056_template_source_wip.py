@@ -59,7 +59,7 @@ if __name__ == "__main__":
     source.number_of_primaries = 666
 
     # actors
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
 
     # start simulation
     sim.run()
