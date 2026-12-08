@@ -1422,6 +1422,41 @@ Reference
 
 .. autoclass:: opengate.actors.biasingactors.VolumeEntrySplittingActor
 
+VolumeExitCloningActor
+----------------------
+
+Description
+~~~~~~~~~~~
+
+Clones of the particles that exit a volume, moved by rigid transforms. The actor is attached to a volume (e.g. a patient). When a selected particle (``particles``, default gamma, within ``min_energy`` and ``max_energy``) leaves this volume, one clone per transform is created as a secondary: clone k is the particle moved by the rotation ``rotations[k]`` then the translation ``translations[k]`` (position, direction and polarization), with the weight of the particle times ``weights[k]``. The particle itself is then killed, unless ``keep_original`` is True.
+
+Each clone usually reaches its own copy of the detector, placed by the user with the same transform: the particles that leave the patient are then used for several detector positions (e.g. the positions of a SPECT acquisition), or several detector designs, in one event. Each copy of the detector gives its own counts; the counts of the copies are correlated (the same particles), so a difference between two designs is much less noisy than with two separate simulations. The copies must be far enough apart that a clone does not reach another copy: a world of vacuum (``G4_Galactic``) helps, as the clones then fly in straight lines between the copies. If a copy of the patient is placed with each detector (for the particles that come back from the detector), it must be another volume than the attached one.
+
+A world of vacuum has a pitfall: a particle that leaves the region of one copy (e.g. scattered in its detector) flies to another copy and is counted there, which biases the counts (about +1 % in a SPECT test). Kill the particles that leave the region of each copy, e.g. with thin slabs around it and a ``KillActor``.
+
+With ``acceptance_boxes`` (one list of boxes per clone), clone k is only created if its straight line, from its position along its direction, meets one of its boxes (in the frame of the clone, i.e. after the transform). A box is a dict with ``center``, ``size`` (full lengths) and optionally ``rotation`` (3x3, box to world). The clones that cannot reach a detector are then not tracked, which can halve the time when the detectors cover a small solid angle. A clone that would reach a detector only after a scatter outside its boxes is lost: take the boxes a bit larger than the detectors (with 1 cm around the collimators of a SPECT head, the counts were 0.6-1 % lower). The number of clones not created is in ``clone.number_of_rejected_clones``.
+
+With ``subsets`` (a list of lists of clone indices), the particles of event i are only cloned to the clones of subset i mod (number of subsets). With ``copy_id_attribute`` (the name of an active :class:`~.opengate.auxiliary_attributes.SplitCopyIDAttribute`), each clone gets its own copy ID and a particle with a non-zero copy ID is never cloned: a clone that comes back into the attached volume is not cloned again.
+
+.. code-block:: python
+
+    copy_id = sim.activate_auxiliary_attribute("SplitCopyIDAttribute", "copy_id")
+
+    clone = sim.add_actor("VolumeExitCloningActor", "clone")
+    clone.attached_to = "patient"
+    clone.translations = [[0, 0, 3 * m], [0, 0, -3 * m]]
+    clone.rotations = [Rotation.identity().as_matrix(),
+                       Rotation.from_euler("z", 90, degrees=True).as_matrix()]
+    clone.weights = [1, 1]
+    clone.copy_id_attribute = copy_id.name
+
+The numbers of cloned particles and of clones are in ``clone.number_of_cloned_particles`` and ``clone.number_of_clones`` after the run. See `test168 <https://github.com/OpenGATE/opengate/blob/master/opengate/tests/src/actors/test168_volume_exit_cloning.py>`_.
+
+Reference
+~~~~~~~~~
+
+.. autoclass:: opengate.actors.biasingactors.VolumeExitCloningActor
+
 Free Flight Actors and Directional Biasing
 ------------------------------------------
 

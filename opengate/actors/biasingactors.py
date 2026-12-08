@@ -808,6 +808,203 @@ class VolumeEntrySplittingActor(ActorBase, g4.GateVolumeEntrySplittingActor):
         self.number_of_split_particles = self.GetNumberOfSplitParticles()
 
 
+class VolumeExitCloningActor(ActorBase, g4.GateVolumeExitCloningActor):
+    """
+    Clones of the particles that exit a volume, moved by rigid transforms.
+
+    The actor is attached to a volume (e.g. a patient). When a particle of a
+    selected type, within the energy range, leaves this volume, one clone per
+    transform is created as a secondary: clone k is the particle moved by the
+    transform k (position R_k x + t_k, direction and polarization R_k d), with
+    the weight of the particle times ``weights[k]``. The particle itself is
+    then killed, unless ``keep_original`` is True.
+
+    Each clone usually reaches its own copy of the detector, placed with the
+    same transform (``R_k`` applied to its rotation, ``R_k p + t_k`` to its
+    position). The particles leaving the volume are then used for several
+    detector positions, or several detector designs, in one event. The copies
+    must be far enough apart for a clone not to reach another copy, nor to come
+    back into the attached volume (or use ``copy_id_attribute``, see below).
+
+    With ``subsets`` (a list of lists of clone indices), the particles of event
+    i are only cloned to the clones of subset i mod (number of subsets).
+
+    With ``copy_id_attribute`` (the name of an active SplitCopyIDAttribute),
+    each clone gets its own copy ID, and a particle with a non-zero copy ID is
+    never cloned (a clone that comes back into the attached volume).
+
+    With ``acceptance_boxes`` (one list of boxes per clone), clone k is only
+    created if its straight line, from its position along its direction,
+    meets one of its boxes (in the frame of the clone, i.e. after the
+    transform): the clones that cannot reach a detector are not tracked. A
+    box is a dict with ``center``, ``size`` (full lengths) and optionally
+    ``rotation`` (3x3, box to world). Take the boxes a bit larger than the
+    detectors: a clone that would reach a detector after a scatter in the air
+    is lost (a small bias).
+    """
+
+    # hints for IDE
+    translations: list
+    rotations: list
+    weights: list
+    subsets: list
+    particles: list
+    min_energy: float
+    max_energy: float
+    keep_original: bool
+    copy_id_attribute: str
+    acceptance_boxes: list
+
+    user_info_defaults = {
+        "translations": (
+            [],
+            {
+                "doc": "Translation of each clone (one 3-vector per clone).",
+            },
+        ),
+        "rotations": (
+            None,
+            {
+                "doc": "Rotation of each clone (one 3x3 matrix per clone, applied "
+                "before the translation). None: no rotation.",
+            },
+        ),
+        "weights": (
+            None,
+            {
+                "doc": "Weight factor of each clone. None: 1 for all.",
+            },
+        ),
+        "subsets": (
+            None,
+            {
+                "doc": "List of lists of clone indices: the particles of event i are only "
+                "cloned to the subset i mod (number of subsets). None: all the clones.",
+            },
+        ),
+        "particles": (
+            ["gamma"],
+            {
+                "doc": "Particles to clone ('all' for all particles).",
+                "setter_hook": _setter_hook_particles,
+            },
+        ),
+        "min_energy": (
+            0,
+            {
+                "doc": "Only the particles with an energy above this value are cloned.",
+            },
+        ),
+        "max_energy": (
+            float("inf"),
+            {
+                "doc": "Only the particles with an energy below this value are cloned.",
+            },
+        ),
+        "keep_original": (
+            False,
+            {
+                "doc": "If True, the cloned particle is not killed.",
+            },
+        ),
+        "copy_id_attribute": (
+            "",
+            {
+                "doc": "Name of an active SplitCopyIDAttribute: the clones are identified "
+                "by it and are never cloned again (empty: none).",
+            },
+        ),
+        "acceptance_boxes": (
+            None,
+            {
+                "doc": "One list of boxes per clone (dict: center, size, optional "
+                "rotation), in the frame of the clone: the clone is created only if its "
+                "straight line meets one of them. None: all the clones are created.",
+            },
+        ),
+    }
+
+    def __init__(self, *args, **kwargs):
+        ActorBase.__init__(self, *args, **kwargs)
+        self.number_of_cloned_particles = 0
+        self.number_of_clones = 0
+        self.number_of_rejected_clones = 0
+        self.__initcpp__()
+
+    def __initcpp__(self):
+        g4.GateVolumeExitCloningActor.__init__(self, self.user_info)
+        self.AddActions(
+            {"StartSimulationAction", "EndSimulationAction", "SteppingAction"}
+        )
+
+    def initialize(self):
+        ActorBase.initialize(self)
+        n = len(self.translations)
+        if n == 0:
+            fatal(f"VolumeExitCloningActor '{self.name}': translations is empty.")
+        rotations = self.rotations
+        if rotations is None:
+            rotations = [np.identity(3)] * n
+        weights = self.weights
+        if weights is None:
+            weights = [1.0] * n
+        if len(rotations) != n or len(weights) != n:
+            fatal(
+                f"VolumeExitCloningActor '{self.name}': translations ({n}), rotations "
+                f"({len(rotations)}) and weights ({len(weights)}) must have the same length."
+            )
+        subsets = self.subsets if self.subsets is not None else []
+        for s in subsets:
+            for k in s:
+                if not 0 <= int(k) < n:
+                    fatal(
+                        f"VolumeExitCloningActor '{self.name}': the clone index {k} "
+                        f"of a subset is out of range (0 to {n - 1})."
+                    )
+        # the cpp side reads plain lists
+        ui = dict(self.user_info)
+        ui["translations"] = [
+            list(np.asarray(t, dtype=float)) for t in self.translations
+        ]
+        ui["rotations_flat"] = [
+            list(np.asarray(r, dtype=float).reshape(9)) for r in rotations
+        ]
+        ui["weights"] = [float(w) for w in weights]
+        ui["subsets"] = [[float(k) for k in s] for s in subsets]
+        ui["acceptance_boxes_flat"] = []
+        if self.acceptance_boxes is not None:
+            if len(self.acceptance_boxes) != n:
+                fatal(
+                    f"VolumeExitCloningActor '{self.name}': acceptance_boxes must have "
+                    f"one list of boxes per clone ({n}), not {len(self.acceptance_boxes)}."
+                )
+            for boxes in self.acceptance_boxes:
+                flat = []
+                for b in boxes:
+                    r = np.asarray(b.get("rotation", np.identity(3)), dtype=float)
+                    flat += list(np.asarray(b["center"], dtype=float))
+                    flat += list(r.reshape(9))
+                    flat += list(np.asarray(b["size"], dtype=float) / 2)
+                ui["acceptance_boxes_flat"].append([float(x) for x in flat])
+        self.InitializeUserInfo(ui)
+        self.InitializeCpp()
+
+    def StartSimulationAction(self):
+        g4.GateVolumeExitCloningActor.StartSimulationAction(self)
+
+    def EndSimulationAction(self):
+        self.number_of_cloned_particles = self.GetNumberOfClonedParticles()
+        self.number_of_clones = self.GetNumberOfClones()
+        self.number_of_rejected_clones = self.GetNumberOfRejectedClones()
+
+    def recover_user_output(self, actor):
+        # the counters of a run in a subprocess
+        super().recover_user_output(actor)
+        self.number_of_cloned_particles = actor.number_of_cloned_particles
+        self.number_of_clones = actor.number_of_clones
+        self.number_of_rejected_clones = actor.number_of_rejected_clones
+
+
 process_cls(GenericBiasingActorBase)
 process_cls(SplitProcessActorBase)
 process_cls(BremsstrahlungSplittingActor)
@@ -817,3 +1014,4 @@ process_cls(ScatterSplittingFreeFlightActor)
 process_cls(LastVertexInteractionSplittingActor)
 process_cls(ActorOutputLastVertexInteractionSplittingActor)
 process_cls(VolumeEntrySplittingActor)
+process_cls(VolumeExitCloningActor)
