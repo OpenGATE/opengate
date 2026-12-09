@@ -39,6 +39,7 @@ void GateImageMaskSolid::SetMask(const std::array<int, 3> &size,
   fMaxSpacing = 0;
   for (int a = 0; a < 3; a++) {
     fHalf[a] = 0.5 * size[a] * spacing[a];
+    fInvSpacing[a] = 1.0 / spacing[a];
     fMaxSpacing = std::max(fMaxSpacing, spacing[a]);
   }
   fMask = mask;
@@ -53,6 +54,67 @@ void GateImageMaskSolid::SetMask(const std::array<int, 3> &size,
       fDistance[i] = 0; // also NaN
   }
   BuildFaces();
+  BuildSlabs();
+}
+
+void GateImageMaskSolid::BuildSlabs() {
+  // the axes, the face and body diagonals, and the xy plane every 15 deg
+  // (an image of a patient: the body along z)
+  std::vector<G4ThreeVector> d = {{1, 0, 0},  {0, 1, 0}, {0, 0, 1},  {1, 1, 0},
+                                  {1, -1, 0}, {1, 0, 1}, {1, 0, -1}, {0, 1, 1},
+                                  {0, 1, -1}, {1, 1, 1}, {1, 1, -1}, {1, -1, 1},
+                                  {1, -1, -1}};
+  for (const int deg : {15, 30, 60, 75, 105, 120, 150, 165}) {
+    const double a = deg * CLHEP::pi / 180;
+    d.emplace_back(std::cos(a), std::sin(a), 0);
+  }
+  fSlabNormals.clear();
+  fSlabMin.clear();
+  fSlabMax.clear();
+  if (fNbInside == 0)
+    return;
+  for (auto &n : d) {
+    n = n.unit();
+    // a voxel (center c): n.x in [n.c - r, n.c + r], r = sum |n_a| s_a / 2
+    double r = 0;
+    for (int a = 0; a < 3; a++)
+      r += 0.5 * std::abs(n[a]) * fSpacing[a];
+    // the extremes are on the surface: the voxels of the faces
+    double lo = kInfinity, hi = -kInfinity;
+    for (const auto &f : fFaces) {
+      const double c = n[0] * (Plane(0, f.i) + 0.5 * fSpacing[0]) +
+                       n[1] * (Plane(1, f.j) + 0.5 * fSpacing[1]) +
+                       n[2] * (Plane(2, f.k) + 0.5 * fSpacing[2]);
+      lo = std::min(lo, c - r);
+      hi = std::max(hi, c + r);
+    }
+    fSlabNormals.push_back(n);
+    fSlabMin.push_back(lo - kCarTolerance);
+    fSlabMax.push_back(hi + kCarTolerance);
+  }
+}
+
+bool GateImageMaskSolid::RaySlabs(const G4ThreeVector &p,
+                                  const G4ThreeVector &v, double &t0,
+                                  double &t1) const {
+  for (std::size_t s = 0; s < fSlabNormals.size(); s++) {
+    const double pn = fSlabNormals[s].dot(p);
+    const double vn = fSlabNormals[s].dot(v);
+    if (vn == 0) {
+      if (pn < fSlabMin[s] || pn > fSlabMax[s])
+        return false;
+      continue;
+    }
+    double ta = (fSlabMin[s] - pn) / vn;
+    double tb = (fSlabMax[s] - pn) / vn;
+    if (ta > tb)
+      std::swap(ta, tb);
+    t0 = std::max(t0, ta);
+    t1 = std::min(t1, tb);
+    if (t1 < t0 || t1 < 0)
+      return false;
+  }
+  return true;
 }
 
 void GateImageMaskSolid::BuildFaces() {
@@ -85,7 +147,9 @@ bool GateImageMaskSolid::Candidates(const int a, const double x, int &lo,
                                     int &hi) const {
   if (x < -fHalf[a] - fHalfTol || x > fHalf[a] + fHalfTol)
     return false;
-  const int i = int(std::floor((x + fHalf[a]) / fSpacing[a]));
+  // i may be off by one when x is at a plane: then f is near 0 or the
+  // spacing (possibly slightly beyond) and both voxels are taken
+  const int i = int(std::floor((x + fHalf[a]) * fInvSpacing[a]));
   const double f = x - Plane(a, i);
   if (f < fHalfTol) {
     lo = i - 1;
@@ -101,7 +165,7 @@ bool GateImageMaskSolid::Candidates(const int a, const double x, int &lo,
 
 void GateImageMaskSolid::AheadIndex(const int a, const double x, const double d,
                                     int &lo, int &hi) const {
-  const int i = int(std::floor((x + fHalf[a]) / fSpacing[a]));
+  const int i = int(std::floor((x + fHalf[a]) * fInvSpacing[a]));
   const double f = x - Plane(a, i);
   int b; // the index of the plane the point is on
   if (f < fHalfTol)
@@ -142,6 +206,24 @@ bool GateImageMaskSolid::AnyIn(const int lo[3], const int hi[3]) const {
 
 //-----------------------------------------------------------------------------
 EInside GateImageMaskSolid::Inside(const G4ThreeVector &p) const {
+  // fast path: p inside the box and farther than the tolerance from the
+  // planes of its voxel: the voxel alone decides
+  int v[3];
+  bool fast = true;
+  for (int a = 0; a < 3 && fast; a++) {
+    const double x = p[a] + fHalf[a];
+    if (x <= fHalfTol || x >= 2 * fHalf[a] - fHalfTol) {
+      fast = false;
+      break;
+    }
+    // an index off by one (rounding at a plane) gives f out of the range
+    const int i = int(x * fInvSpacing[a]);
+    const double f = p[a] - Plane(a, i);
+    fast = f > fHalfTol && fSpacing[a] - f > fHalfTol;
+    v[a] = i;
+  }
+  if (fast)
+    return fMask[Index(v[0], v[1], v[2])] != 0 ? kInside : kOutside;
   int lo[3], hi[3];
   for (int a = 0; a < 3; a++)
     if (!Candidates(a, p[a], lo[a], hi[a]))
@@ -446,6 +528,10 @@ G4double GateImageMaskSolid::DistanceToIn(const G4ThreeVector &p,
     return 0;
   double t0, t1;
   if (!RayBox(p, v, t0, t1))
+    return kInfinity;
+  // the inside voxels are within the slabs: the ray may miss them, or
+  // the march starts and ends at them
+  if (!RaySlabs(p, v, t0, t1))
     return kInfinity;
   const double t = March(p, v, std::max(t0, 0.0), t1, true, nullptr);
   if (t < fHalfTol)

@@ -12,6 +12,7 @@
 #include <G4PVParameterised.hh>
 #include <G4PhantomParameterisation.hh>
 #include <G4VPhysicalVolume.hh>
+#include <G4VVolumeMaterialScanner.hh>
 #include <itkImage.h>
 
 /*
@@ -24,6 +25,16 @@
   GateImageNestedParameterisation; Construct places the voxels in the
   container.
 */
+
+// the materials used by the voxels, for G4Region::ScanVolumeTree
+class GateImageRegularMaterialScanner : public G4VVolumeMaterialScanner {
+public:
+  std::vector<G4Material *> fMaterials;
+  G4int GetNumberOfMaterials() const override {
+    return (G4int)fMaterials.size();
+  }
+  G4Material *GetMaterial(G4int idx) const override { return fMaterials[idx]; }
+};
 
 class GateImageRegularParameterisation : public G4PhantomParameterisation {
 
@@ -51,8 +62,13 @@ public:
   static bool fRegularNavigationIsUsed;
   static void DeactivateScoreSplitting();
 
+  // The materials of the voxels for G4Region::ScanVolumeTree (at each run):
+  // without a scanner it calls ComputeMaterial for every voxel.
+  G4VVolumeMaterialScanner *GetMaterialScanner() override { return &fScanner; }
+
 protected:
   std::vector<G4Material *> fImageMaterials;
+  GateImageRegularMaterialScanner fScanner; // the materials of the labels
   std::vector<std::size_t> fLabels;
   G4LogicalVolume *fVoxelLV = nullptr;
   G4PVParameterised *fVoxelPV = nullptr;
