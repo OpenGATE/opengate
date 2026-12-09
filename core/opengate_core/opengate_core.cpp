@@ -270,6 +270,8 @@ void init_G4Ellipsoid(py::module &);
 
 void init_G4Polyhedra(py::module &);
 
+void init_G4ExtrudedSolid(py::module &);
+
 void init_G4Sphere(py::module &);
 
 void init_G4Trap(py::module &);
@@ -731,6 +733,7 @@ PYBIND11_MODULE(opengate_core, m) {
   init_G4Box(m);
   init_G4Ellipsoid(m);
   init_G4Polyhedra(m);
+  init_G4ExtrudedSolid(m);
   init_G4Sphere(m);
   init_G4Trap(m);
   init_G4Tubs(m);

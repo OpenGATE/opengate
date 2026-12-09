@@ -280,6 +280,7 @@ Reference
 .. autoclass:: opengate.geometry.volumes.HexagonVolume
 .. autoclass:: opengate.geometry.volumes.ConsVolume
 .. autoclass:: opengate.geometry.volumes.PolyhedraVolume
+.. autoclass:: opengate.geometry.volumes.ExtrudedVolume
 .. autoclass:: opengate.geometry.volumes.SphereVolume
 .. autoclass:: opengate.geometry.volumes.TrapVolume
 .. autoclass:: opengate.geometry.volumes.TrdVolume
