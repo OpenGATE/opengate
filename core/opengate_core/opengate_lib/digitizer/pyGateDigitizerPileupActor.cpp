@@ -16,5 +16,6 @@ void init_GateDigitizerPileupActor(py::module &m) {
              GateVDigitizerWithOutputActor>(m, "GateDigitizerPileupActor")
       .def(py::init<py::dict &>())
       .def("SetGroupVolumeDepth",
-           &GateDigitizerPileupActor::SetGroupVolumeDepth);
+           &GateDigitizerPileupActor::SetGroupVolumeDepth)
+      .def("SetGroupVolumes", &GateDigitizerPileupActor::SetGroupVolumes);
 }

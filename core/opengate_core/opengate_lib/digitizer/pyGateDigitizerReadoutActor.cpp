@@ -17,8 +17,9 @@ void init_GateDigitizerReadoutActor(py::module &m) {
              GateDigitizerAdderActor>(m, "GateDigitizerReadoutActor")
       .def(py::init<py::dict &>())
       .def("SetGroupVolumeDepth", &GateDigitizerAdderActor::SetGroupVolumeDepth)
+      .def("SetGroupVolumes", &GateDigitizerAdderActor::SetGroupVolumes)
       .def("GetNumberOfSnappedSingles",
            &GateDigitizerReadoutActor::GetNumberOfSnappedSingles)
-      .def("SetDiscretizeVolume",
-           &GateDigitizerReadoutActor::SetDiscretizeVolume);
+      .def("SetDiscretizeVolumes",
+           &GateDigitizerReadoutActor::SetDiscretizeVolumes);
 }

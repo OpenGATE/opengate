@@ -8,70 +8,30 @@
 #include "GateDigitizerReadoutActor.h"
 #include "../GateHelpers.h"
 #include "GateDigiAdderInVolume.h"
-#include <G4LogicalVolumeStore.hh>
 #include <G4NavigationHistory.hh>
 #include <G4Navigator.hh>
 #include <G4PhysicalVolumeStore.hh>
 #include <algorithm>
 #include <limits>
-#include <sstream>
 
 G4Mutex SetSnappedSinglesMutex = G4MUTEX_INITIALIZER;
 
 GateDigitizerReadoutActor::GateDigitizerReadoutActor(py::dict &user_info)
     : GateDigitizerAdderActor(user_info) {
-  fDiscretizeVolumeDepth = -1;
-  fDiscretizeLogicalVolume = nullptr;
   fNumberOfSnappedSingles = 0;
 }
 
 GateDigitizerReadoutActor::~GateDigitizerReadoutActor() = default;
 
-void GateDigitizerReadoutActor::SetDiscretizeVolume(const std::string &name,
-                                                    const int depth) {
-  fDiscretizeVolumeName = name;
-  fDiscretizeVolumeDepth = depth;
+void GateDigitizerReadoutActor::SetDiscretizeVolumes(
+    const std::vector<std::string> &names) {
+  fDiscretizeVolume.SetVolumes(names);
 }
 
 void GateDigitizerReadoutActor::StartSimulationAction() {
   GateDigitizerAdderActor::StartSimulationAction();
   fNumberOfSnappedSingles = 0;
-  // check param
-  if (fDiscretizeVolumeDepth <= 0) {
-    Fatal("Error in GateDigitizerReadoutActor '" + fActorName +
-          "', the depth of the discretize volume must be positive");
-  }
-  fDiscretizeLogicalVolume = G4LogicalVolumeStore::GetInstance()->GetVolume(
-      fDiscretizeVolumeName, false);
-  if (fDiscretizeLogicalVolume == nullptr) {
-    Fatal("Error in GateDigitizerReadoutActor '" + fActorName +
-          "', cannot find the discretize volume '" + fDiscretizeVolumeName +
-          "'");
-  }
-}
-
-bool GateDigitizerReadoutActor::IsDiscretizeVolume(
-    const G4NavigationHistory *history) const {
-  // true if the volume at the depth of the discretize volume is the
-  // discretize volume (one of its copies)
-  return static_cast<int>(history->GetDepth()) >= fDiscretizeVolumeDepth &&
-         history->GetVolume(fDiscretizeVolumeDepth)->GetLogicalVolume() ==
-             fDiscretizeLogicalVolume;
-}
-
-void GateDigitizerReadoutActor::FatalHitOutsideDiscretizeVolume(
-    const G4NavigationHistory *history) const {
-  std::ostringstream oss;
-  oss << "Error in GateDigitizerReadoutActor '" << fActorName
-      << "': a hit is in the volume ";
-  for (size_t i = 0; i <= history->GetDepth(); i++) {
-    oss << (i == 0 ? "" : " > ") << history->GetVolume(i)->GetName();
-  }
-  oss << ", which is not inside the discretize volume '"
-      << fDiscretizeVolumeName << "' (depth " << fDiscretizeVolumeDepth
-      << " in the volume tree). All the volumes of a readout must be inside "
-         "the discretize volume; use one readout per group of volumes.";
-  Fatal(oss.str());
+  fDiscretizeVolume.Initialize(fActorName, "discretize_volume");
 }
 
 void GateDigitizerReadoutActor::BeginOfRunAction(const G4Run *run) {
@@ -102,13 +62,12 @@ void GateDigitizerReadoutActor::EndOfEventAction(const G4Event * /*unused*/) {
   while (!iter.IsAtEnd()) {
     auto *adder = AddDigiPerVolume();
     if (adder != nullptr) {
-      // the hit must be inside the discretize volume
+      // the hit must be inside a discretize volume
       const auto *history = &l.volID->get()->fTouchable;
-      if (!IsDiscretizeVolume(history))
-        FatalHitOutsideDiscretizeVolume(history);
+      const int depth = fDiscretizeVolume.GetDepthOrFatal(history);
       // keep the centre of its discretize volume (candidate for the single)
-      const auto c = history->GetTransform(fDiscretizeVolumeDepth)
-                         .InverseTransformPoint(G4ThreeVector());
+      const auto c =
+          history->GetTransform(depth).InverseTransformPoint(G4ThreeVector());
       auto &centres = adder->fDiscretizeCentres;
       if (std::find(centres.begin(), centres.end(), c) == centres.end())
         centres.push_back(c);
@@ -130,10 +89,10 @@ void GateDigitizerReadoutActor::EndOfEventAction(const G4Event * /*unused*/) {
                                                           &touchable);
       G4ThreeVector c;
       const auto *history = touchable.GetHistory();
-      if (IsDiscretizeVolume(history)) {
+      if (const int depth = fDiscretizeVolume.GetDepth(history);
+          depth != GateVolumeDepthSelector::kNotFound) {
         // centre of the volume (0,0,0) in the world coordinate system
-        c = history->GetTransform(fDiscretizeVolumeDepth)
-                .InverseTransformPoint(c);
+        c = history->GetTransform(depth).InverseTransformPoint(c);
       } else {
         // The final position is outside the discretize volume (e.g. a
         // centroid in the gap between two crystals): nearest discretize

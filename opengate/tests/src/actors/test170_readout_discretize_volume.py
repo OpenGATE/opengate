@@ -3,22 +3,31 @@
 
 """
 DigitizerAdderActor and DigitizerReadoutActor with crystals at different
-depths in the volume tree (discussion #1250).
+depths in the volume tree (discussion #1250), group_volume and
+discretize_volume as lists of volumes.
 
 Two structures: world > head > crystal (3x3 copies, depth 2), and
 world > lid > holder > lidcrystal (2x2 copies, depth 3).
 
 1. Adder without group_volume, attached to both crystals: the hits are
    grouped by crystal, whatever its depth: singles in both structures, all
-   inside a crystal.
-2. group_volume given as a list: clear error.
-3. Readout with discretize_volume = "crystal", attached to both crystals:
+   inside a crystal. A pileup (all events at time 0, 1 us window: all the singles of
+   a volume pile up) gives one digi per hit crystal.
+2. Adder and pileup with group_volume = [crystal, lidcrystal] (two depths):
+   same singles and pileup as 1. Pileup with group_volume = [head, holder]:
+   one digi per structure.
+3. A list of group volumes that does not contain all the hits: error.
+4. Readout with discretize_volume = "crystal", attached to both crystals:
    the hits in the lid crystals are not inside "crystal", the simulation
    stops (before: singles silently at the centre of the wrong volume).
-4. Readout on the head only, grouped by head (several crystals per single),
+5. Readout with discretize_volume = [crystal, lidcrystal]: all singles at
+   the centre of a crystal, in both structures.
+6. Readout on the head only, grouped by head (several crystals per single),
    energy-weighted centroid: the centroid may fall in the gap between two
    crystals. The single then goes to the nearest crystal among those of its
    hits: all singles are at a crystal centre, and these singles are counted.
+7. Same, both structures, group_volume = [head, holder] and
+   discretize_volume = [crystal, lidcrystal].
 """
 
 import numpy as np
@@ -85,36 +94,64 @@ def create_simulation(paths, mode):
     hits.attributes += ["PreStepUniqueVolumeID"]
     hits.output_filename = f"test170_{mode}.root"
 
+    both = [crystal.name, lidcrystal.name]
+    hits.attached_to = both
     if mode == "adder":
-        hits.attached_to = [crystal.name, lidcrystal.name]
         singles = sim.add_actor("DigitizerAdderActor", "Singles")
         singles.policy = "EnergyWinnerPosition"
     elif mode == "adder_list":
-        hits.attached_to = [crystal.name, lidcrystal.name]
         singles = sim.add_actor("DigitizerAdderActor", "Singles")
         singles.policy = "EnergyWinnerPosition"
-        singles.group_volume = [crystal.name, lidcrystal.name]
+        singles.group_volume = both
+    elif mode == "adder_list_missing":
+        # the lid crystals are not inside crystal or head
+        singles = sim.add_actor("DigitizerAdderActor", "Singles")
+        singles.policy = "EnergyWinnerPosition"
+        singles.group_volume = [crystal.name, head.name]
     elif mode == "readout_both":
-        hits.attached_to = [crystal.name, lidcrystal.name]
         singles = sim.add_actor("DigitizerReadoutActor", "Singles")
         singles.policy = "EnergyWeightedCentroidPosition"
         singles.discretize_volume = crystal.name
-    else:
-        # readout_gap: head only, grouped by head
+    elif mode == "readout_list":
+        singles = sim.add_actor("DigitizerReadoutActor", "Singles")
+        singles.policy = "EnergyWeightedCentroidPosition"
+        singles.discretize_volume = both
+    elif mode == "readout_gap":
+        # head only, grouped by head
         hits.attached_to = crystal.name
         singles = sim.add_actor("DigitizerReadoutActor", "Singles")
         singles.policy = "EnergyWeightedCentroidPosition"
         singles.group_volume = head.name
         singles.discretize_volume = crystal.name
+    else:
+        # readout_gap_list: both structures, grouped by structure
+        singles = sim.add_actor("DigitizerReadoutActor", "Singles")
+        singles.policy = "EnergyWeightedCentroidPosition"
+        singles.group_volume = [head.name, holder.name]
+        singles.discretize_volume = both
     singles.attached_to = hits.attached_to
     singles.input_digi_collection = hits.name
     singles.output_filename = hits.output_filename
+
+    if mode.startswith("adder"):
+        # all events at time 0 (+ flight time, ns): all the singles of a group
+        # volume pile up
+        for name, group in [
+            ("Pileup", both if mode == "adder_list" else None),
+            ("PileupStructure", [head.name, holder.name]),
+        ]:
+            pileup = sim.add_actor("DigitizerPileupActor", name)
+            pileup.attached_to = hits.attached_to
+            pileup.input_digi_collection = singles.name
+            pileup.output_filename = hits.output_filename
+            pileup.time_window = 1 * gate.g4_units.us
+            pileup.group_volume = group
     return sim, singles
 
 
-def read_singles(paths, mode):
+def read_singles(paths, mode, tree="Singles"):
     f = uproot.open(paths.output / f"test170_{mode}.root")
-    s = f["Singles"].arrays(library="np")
+    s = f[tree].arrays(library="np")
     return np.c_[s["PostPosition_X"], s["PostPosition_Y"], s["PostPosition_Z"]]
 
 
@@ -165,19 +202,61 @@ if __name__ == "__main__":
     )
     is_ok = is_ok and b
 
-    # 2. group_volume as a list: error
-    b = run_fails(paths, "adder_list")
-    utility.print_test(b, "group_volume as a list is an error")
+    pileup = read_singles(paths, "adder", "Pileup")
+    b = len(pileup) == 13
+    utility.print_test(b, f"Pileup, no group_volume: {len(pileup)} digis (13)")
     is_ok = is_ok and b
 
-    # 3. readout: hits outside the discretize volume: error
+    # 2. group_volume as a list (two depths): same as no group_volume
+    sim, _ = create_simulation(paths, "adder_list")
+    sim.run(start_new_process=True)
+    p2 = read_singles(paths, "adder_list")
+    b = p2.shape == p.shape and np.allclose(p2, p)
+    utility.print_test(
+        b, f"Adder, group_volume = [crystal, lidcrystal]: same {len(p2)} singles"
+    )
+    is_ok = is_ok and b
+    pileup2 = read_singles(paths, "adder_list", "Pileup")
+    b = pileup2.shape == pileup.shape and np.allclose(pileup2, pileup)
+    utility.print_test(
+        b, f"Pileup, group_volume = [crystal, lidcrystal]: same {len(pileup2)} digis"
+    )
+    is_ok = is_ok and b
+    pileup3 = read_singles(paths, "adder_list", "PileupStructure")
+    b = len(pileup3) == 2
+    utility.print_test(
+        b, f"Pileup, group_volume = [head, holder]: {len(pileup3)} digis (2)"
+    )
+    is_ok = is_ok and b
+
+    # 3. a list of group volumes that does not contain all the hits: error
+    b = run_fails(paths, "adder_list_missing")
+    utility.print_test(b, "Hits outside all the group volumes of the list: error")
+    is_ok = is_ok and b
+
+    # 4. readout: hits outside the discretize volume: error
     b = run_fails(paths, "readout_both")
     utility.print_test(b, "Readout with hits outside discretize_volume is an error")
     is_ok = is_ok and b
 
-    # 4. readout: centroid in a gap, single at the nearest crystal of its hits
+    # 5. readout: discretize_volume as a list
+    sim, readout = create_simulation(paths, "readout_list")
+    sim.run(start_new_process=True)
+    p = read_singles(paths, "readout_list")
+    top = p[:, 2] > 0
+    c_head = is_crystal_centre(p[top], 20 * cm, head_pitch, 3)
+    c_lid = is_crystal_centre(p[~top], -20 * cm, lid_pitch, 2)
+    b = top.sum() > 500 and (~top).sum() > 500 and c_head.all() and c_lid.all()
+    utility.print_test(
+        b,
+        f"Readout, discretize_volume = [crystal, lidcrystal]: {top.sum()} singles "
+        f"in the head, {(~top).sum()} in the lid, all at a crystal centre",
+    )
+    is_ok = is_ok and b
+
+    # 6. readout: centroid in a gap, single at the nearest crystal of its hits
     sim, readout = create_simulation(paths, "readout_gap")
-    sim.run()
+    sim.run(start_new_process=True)
     p = read_singles(paths, "readout_gap")
     n_snapped = readout.number_of_snapped_singles
     centred = is_crystal_centre(p, 20 * cm, head_pitch, 3)
@@ -186,6 +265,29 @@ if __name__ == "__main__":
         b,
         f"Readout, centroid policy: {len(p)} singles, all at a crystal centre "
         f"({centred.sum()}), {n_snapped} were outside a crystal",
+    )
+    is_ok = is_ok and b
+
+    # 7. same with both structures: lists for group_volume and discretize_volume
+    sim, readout = create_simulation(paths, "readout_gap_list")
+    sim.run(start_new_process=True)
+    p = read_singles(paths, "readout_gap_list")
+    n_snapped = readout.number_of_snapped_singles
+    top = p[:, 2] > 0
+    c_head = is_crystal_centre(p[top], 20 * cm, head_pitch, 3)
+    c_lid = is_crystal_centre(p[~top], -20 * cm, lid_pitch, 2)
+    b = (
+        top.sum() > 500
+        and (~top).sum() > 500
+        and c_head.all()
+        and c_lid.all()
+        and 0 < n_snapped < len(p)
+    )
+    utility.print_test(
+        b,
+        f"Readout, group_volume = [head, holder], discretize_volume = [crystal, "
+        f"lidcrystal]: {top.sum()} + {(~top).sum()} singles, all at a crystal "
+        f"centre, {n_snapped} were outside a crystal",
     )
     is_ok = is_ok and b
 
