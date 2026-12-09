@@ -107,7 +107,9 @@ protected:
   void DigitInitialize(
       const std::vector<std::string> &attributes_not_in_filler) override;
 
-  void AddDigiPerVolume() const;
+  // Add the current hit to the digi of its volume; returns that digi
+  // (nullptr if the hit has no deposited energy)
+  GateDigiAdderInVolume *AddDigiPerVolume() const;
 
   // During computation (thread local)
   struct threadLocalT {

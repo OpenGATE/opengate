@@ -192,13 +192,13 @@ void GateDigitizerAdderActor::EndOfEventAction(const G4Event *event) {
   l.fMapOfDigiInVolume.clear();
 }
 
-void GateDigitizerAdderActor::AddDigiPerVolume() const {
+GateDigiAdderInVolume *GateDigitizerAdderActor::AddDigiPerVolume() const {
   auto &l = fThreadLocalData.Get();
   auto &lr = fThreadLocalVDigitizerData.Get();
   const auto &i = lr.fInputIter.fIndex;
 
   if (*l.edep == 0)
-    return;
+    return nullptr;
 
   // Create an efficient key for grouping hits.
   // This key combines the volume ID and, if needed, the track weight.
@@ -235,4 +235,5 @@ void GateDigitizerAdderActor::AddDigiPerVolume() const {
 
   // Attributes with a policy (energy winner: the deposited energy)
   fAttributePolicies.Update(adder->fAttributeTracker, i, *l.time, *l.edep);
+  return adder.get();
 }

@@ -221,6 +221,22 @@ class Digitizer:
 attribute_policy_names = ("max", "min", "first", "last", "energy_winner")
 
 
+def check_volume_name_option(actor, option_name):
+    """Check that the option (group_volume, discretize_volume) is one existing
+    volume name. Only the depth of this volume in the volume tree is used."""
+    name = actor.user_info[option_name]
+    if name is None:
+        return
+    if not isinstance(name, str):
+        fatal(
+            f"Error in the actor '{actor.name}': the option {option_name} must be "
+            f"the name of one volume, not {name}. Only the depth of this volume in "
+            f"the volume tree is used, so one name is enough for all the volumes "
+            f"at the same depth."
+        )
+    actor.simulation.volume_manager.get_volume(name)
+
+
 def check_attribute_policies(actor, computed_attributes=()):
     """
     Check the option attribute_policies of a digitizer that groups digi
@@ -400,7 +416,11 @@ class DigitizerAdderActor(DigitizerWithRootOutput, g4.GateDigitizerAdderActor):
         "group_volume": (
             None,
             {
-                "doc": "FIXME",
+                "doc": "Name of a volume: the hits are grouped by the volume (copy) at the "
+                "same depth in the volume tree as this one, i.e. by the volume, among "
+                "the hit volume and its mothers, at this depth. Only the depth is used: "
+                "one name covers all the volumes at the same depth. If not set, the hits "
+                "are grouped by the volume (copy) in which they are.",
             },
         ),
         "attribute_policies": (
@@ -436,8 +456,7 @@ class DigitizerAdderActor(DigitizerWithRootOutput, g4.GateDigitizerAdderActor):
                 f"Error, the policy for the Adder '{self.name}' must be EnergyWinnerPosition or "
                 f"EnergyWeightedCentroidPosition, while is is '{self.policy}'"
             )
-        if self.user_info.group_volume is not None:
-            self.simulation.volume_manager.get_volume(self.user_info.group_volume)
+        check_volume_name_option(self, "group_volume")
         check_attribute_policies(
             self, ("TotalEnergyDeposit", "PostPosition", "GlobalTime")
         )
@@ -696,8 +715,7 @@ class DigitizerDeadTimeActor(DigitizerWithRootOutput, g4.GateDigitizerDeadTimeAc
 
     def resolve_and_validate_config(self, context=None):
         super().resolve_and_validate_config(context=context)
-        if self.user_info.group_volume is not None:
-            self.simulation.volume_manager.get_volume(self.user_info.group_volume)
+        check_volume_name_option(self, "group_volume")
 
     def initialize(self):
         # group_volume existence is validated during resolve_and_validate_config();
@@ -830,8 +848,7 @@ class DigitizerPileupActor(DigitizerWithRootOutput, g4.GateDigitizerPileupActor)
 
     def resolve_and_validate_config(self, context=None):
         super().resolve_and_validate_config(context=context)
-        if self.user_info.group_volume is not None:
-            self.simulation.volume_manager.get_volume(self.user_info.group_volume)
+        check_volume_name_option(self, "group_volume")
 
     def initialize(self):
         DigitizerBase.initialize(self)
@@ -1653,8 +1670,7 @@ class CoincidenceSorterActor(DigitizerWithRootOutput, g4.GateCoincidenceSorterAc
 
     def resolve_and_validate_config(self, context=None):
         super().resolve_and_validate_config(context=context)
-        if self.user_info.group_volume is not None:
-            self.simulation.volume_manager.get_volume(self.user_info.group_volume)
+        check_volume_name_option(self, "group_volume")
 
     def initialize(self):
         DigitizerBase.initialize(self)
@@ -1694,7 +1710,12 @@ class DigitizerReadoutActor(DigitizerAdderActor, g4.GateDigitizerReadoutActor):
         "discretize_volume": (
             None,
             {
-                "doc": "FIXME",
+                "doc": "Name of the volume (e.g. the crystal) whose centre gives the "
+                "position of the single. All the hits must be inside this volume (one of "
+                "its copies), or the simulation stops. When the position of the single "
+                "(e.g. an energy-weighted centroid) is outside this volume, the single "
+                "goes to the nearest copy among those of its hits; these singles are "
+                "counted in number_of_snapped_singles.",
             },
         ),
     }
@@ -1712,12 +1733,14 @@ class DigitizerReadoutActor(DigitizerAdderActor, g4.GateDigitizerReadoutActor):
         g4.GateDigitizerAdderActor.__init__(self, self.user_info)
         g4.GateDigitizerReadoutActor.__init__(self, self.user_info)
         self.AddActions({"StartSimulationAction", "EndSimulationAction"})
+        # singles whose position was outside discretize_volume (set at the end)
+        self.number_of_snapped_singles = 0
 
     def resolve_and_validate_config(self, context=None):
         super().resolve_and_validate_config(context=context)
         if self.user_info.discretize_volume is None:
             fatal('Please, set the option "discretize_volume"')
-        self.simulation.volume_manager.get_volume(self.user_info.discretize_volume)
+        check_volume_name_option(self, "discretize_volume")
 
     def StartSimulationAction(self):
         DigitizerBase.StartSimulationAction(self)
@@ -1725,7 +1748,7 @@ class DigitizerReadoutActor(DigitizerAdderActor, g4.GateDigitizerReadoutActor):
         depth = self.simulation.volume_manager.get_volume(
             self.discretize_volume
         ).volume_depth_in_tree
-        self.SetDiscretizeVolumeDepth(depth)
+        self.SetDiscretizeVolume(self.discretize_volume, depth)
         g4.GateDigitizerReadoutActor.StartSimulationAction(self)
 
     def EndSimulationAction(self):
@@ -1733,6 +1756,7 @@ class DigitizerReadoutActor(DigitizerAdderActor, g4.GateDigitizerReadoutActor):
         # Concrete Python-side finalization belongs in end_simulation_action().
         g4.GateDigitizerReadoutActor.EndSimulationAction(self)
         DigitizerBase.EndSimulationAction(self)
+        self.number_of_snapped_singles = self.GetNumberOfSnappedSingles()
 
 
 class DigitizerChargeInductionActor(
