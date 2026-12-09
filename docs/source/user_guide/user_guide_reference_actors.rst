@@ -834,6 +834,14 @@ All the hits must be inside the discretize volume (one of its copies), or the si
 
 With the `EnergyWeightedCentroidPosition` policy, and a `group_volume` that contains several crystals, the centroid may fall outside any crystal (in the gap between two crystals). The single then goes to the nearest crystal among those that received energy, as a crystal look-up table does for a block detector. The number of these singles is in `number_of_snapped_singles` after the simulation.
 
+Figure 2 shows both options as lists, for crystals at two depths in the volume tree. The hits of one event in one structure (the head, or the holder of the lid) form one single. Its energy-weighted centroid goes to the centre of the crystal that contains it (solid arrows), or, when it falls in a gap, to the nearest crystal among those that received energy (dashed arrows).
+
+.. image:: ../figures/digitizer_volume_lists.png
+   :target: ../_images/digitizer_volume_lists.png
+   :alt: DigitizerReadoutActor with group_volume and discretize_volume as lists (click to enlarge)
+
+**Figure 2.** DigitizerReadoutActor with ``group_volume = ["head", "holder"]`` and ``discretize_volume = ["crystal", "lidcrystal"]``, ``EnergyWeightedCentroidPosition`` policy, 511 keV photons from the centre (geometry of test170). (a) Side view: the crystals of the head are at depth 2, those of the lid at depth 3. (b, c) Top views of the head and the lid, with a few events: hits, energy-weighted centroid, and final position of the single. Click on the figure to enlarge it.
+
 .. code-block:: python
 
    sc = sim.add_actor("DigitizerReadoutActor", "Singles")
