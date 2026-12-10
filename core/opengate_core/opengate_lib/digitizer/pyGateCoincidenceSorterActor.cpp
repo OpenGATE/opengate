@@ -16,5 +16,6 @@ void init_GateCoincidenceSorterActor(py::module &m) {
              GateVDigitizerWithOutputActor>(m, "GateCoincidenceSorterActor")
       .def(py::init<py::dict &>())
       .def("SetGroupVolumeDepth",
-           &GateCoincidenceSorterActor::SetGroupVolumeDepth);
+           &GateCoincidenceSorterActor::SetGroupVolumeDepth)
+      .def("SetGroupVolumes", &GateCoincidenceSorterActor::SetGroupVolumes);
 }

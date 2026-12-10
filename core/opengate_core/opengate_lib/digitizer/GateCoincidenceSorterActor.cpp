@@ -112,11 +112,12 @@ void GateCoincidenceSorterActor::InitializeUserInfo(py::dict &user_info) {
     fThreadSyncEnabled = DictGetBool(user_info, "thread_sync_enabled");
   }
 
-  fGroupVolumeDepth = -1;
+  fGroupVolume.SetDepth(-1);
   fInputDigiCollectionName = DictGetStr(user_info, "input_digi_collection");
 }
 
 void GateCoincidenceSorterActor::StartSimulationAction() {
+  fGroupVolume.Initialize(fActorName, "group_volume");
 
   // Get the input hits collection
   auto *hcm = GateDigiCollectionManager::GetInstance();
@@ -210,7 +211,12 @@ void GateCoincidenceSorterActor::BeginOfRunActionMasterThread(int run_id) {
 }
 
 void GateCoincidenceSorterActor::SetGroupVolumeDepth(const int depth) {
-  fGroupVolumeDepth = depth;
+  fGroupVolume.SetDepth(depth);
+}
+
+void GateCoincidenceSorterActor::SetGroupVolumes(
+    const std::vector<std::string> &names) {
+  fGroupVolume.SetVolumes(names);
 }
 
 void GateCoincidenceSorterActor::DigitInitialize(
@@ -288,7 +294,7 @@ void GateCoincidenceSorterActor::DetectCoincidences(bool lastCall) {
       // "opens the coincidence time window".
       const auto i0 = iter.fIndex;
       const auto t0 = *t;
-      const auto v0 = v->get()->GetIdUpToDepthAsHash(fGroupVolumeDepth);
+      const auto v0 = GroupVolumeHash(v->get());
       const auto p0 = *p;
       // The digis that are in coincidence with digi "0" are referred to as the
       // "second" digis. The following vectors store their index in the
@@ -305,7 +311,7 @@ void GateCoincidenceSorterActor::DetectCoincidences(bool lastCall) {
       while (!iter.IsAtEnd()) {
         const auto deltaT = *t - t0;
         if (fWindowOffset <= deltaT && deltaT <= fWindowOffset + fWindowSize) {
-          if (v->get()->GetIdUpToDepthAsHash(fGroupVolumeDepth) != v0) {
+          if (GroupVolumeHash(v->get()) != v0) {
             secondSingleIndex.push_back(iter.fIndex);
             secondSingleEdep.push_back(*e);
             goodCoincidence.push_back(CoincidenceIsGood(p0, *p) ? 1 : 0);

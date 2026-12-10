@@ -18,7 +18,7 @@ GateDigitizerAdderActor::GateDigitizerAdderActor(py::dict &user_info)
     : GateVDigitizerWithOutputActor(user_info, true) {
   // actions (in addition to the ones in GateVDigitizerWithOutputActor)
   fActions.insert("EndOfEventAction");
-  fGroupVolumeDepth = -1;
+  fGroupVolume.SetDepth(-1);
   fPolicy = AdderPolicy::EnergyWinnerPosition;
   fTimeDifferenceFlag = false;
   fNumberOfHitsFlag = false;
@@ -53,11 +53,16 @@ void GateDigitizerAdderActor::InitializeUserInfo(py::dict &user_info) {
   fAttributePolicies.InitializeUserInfo(user_info, "GateDigitizerAdderActor");
 
   // init
-  fGroupVolumeDepth = -1;
+  fGroupVolume.SetDepth(-1);
 }
 
 void GateDigitizerAdderActor::SetGroupVolumeDepth(const int depth) {
-  fGroupVolumeDepth = depth;
+  fGroupVolume.SetDepth(depth);
+}
+
+void GateDigitizerAdderActor::SetGroupVolumes(
+    const std::vector<std::string> &names) {
+  fGroupVolume.SetVolumes(names);
 }
 
 void GateDigitizerAdderActor::StartSimulationAction() {
@@ -65,6 +70,7 @@ void GateDigitizerAdderActor::StartSimulationAction() {
   fInitializeRootTupleForMasterFlag = false;
   GateVDigitizerWithOutputActor::StartSimulationAction();
   fInitializeRootTupleForMasterFlag = true;
+  fGroupVolume.Initialize(fActorName, "group_volume");
 
   // add the optional attributes if needed
   if (fTimeDifferenceFlag) {
@@ -192,21 +198,24 @@ void GateDigitizerAdderActor::EndOfEventAction(const G4Event *event) {
   l.fMapOfDigiInVolume.clear();
 }
 
-void GateDigitizerAdderActor::AddDigiPerVolume() const {
+GateDigiAdderInVolume *GateDigitizerAdderActor::AddDigiPerVolume() const {
   auto &l = fThreadLocalData.Get();
   auto &lr = fThreadLocalVDigitizerData.Get();
   const auto &i = lr.fInputIter.fIndex;
 
   if (*l.edep == 0)
-    return;
+    return nullptr;
 
   // Create an efficient key for grouping hits.
   // This key combines the volume ID and, if needed, the track weight.
   DigiKey key{};
 
-  // 1. Get the cached hash of the volume ID string based on the required depth.
+  // 1. Get the cached hash of the volume ID string based on the required depth
+  // (fixed, or the depth of the group volume of this hit when a list is given).
   // This function handles caching internally
-  key.volumeID = l.volID->get()->GetIdUpToDepthAsHash(fGroupVolumeDepth);
+  const auto *vid = l.volID->get();
+  key.volumeID =
+      vid->GetIdUpToDepthAsHash(fGroupVolume.GetDepthOrFatal(&vid->fTouchable));
 
   // 2. Get the weight. If VRT is used, we must group only hits with the
   // exact same weight. To do this safely with floating-point numbers,
@@ -235,4 +244,5 @@ void GateDigitizerAdderActor::AddDigiPerVolume() const {
 
   // Attributes with a policy (energy winner: the deposited energy)
   fAttributePolicies.Update(adder->fAttributeTracker, i, *l.time, *l.edep);
+  return adder.get();
 }

@@ -11,6 +11,7 @@
 #include "GateDigiCollection.h"
 #include "GateTimeSorter.h"
 #include "GateVDigitizerWithOutputActor.h"
+#include "GateVolumeDepthSelector.h"
 #include <G4Cache.hh>
 #include <G4Navigator.hh>
 #include <map>
@@ -41,6 +42,8 @@ public:
 
   void SetGroupVolumeDepth(int depth);
 
+  void SetGroupVolumes(const std::vector<std::string> &names);
+
 protected:
   enum class DeadTimePolicy {
     NonParalyzable,
@@ -53,7 +56,7 @@ protected:
   // User parameters
   double fDeadTime;
   DeadTimePolicy fPolicy;
-  int fGroupVolumeDepth;
+  GateVolumeDepthSelector fGroupVolume;
   double fSortingTime;
   int fSortingBufferSyncThreshold;
   bool fThreadSyncEnabled;

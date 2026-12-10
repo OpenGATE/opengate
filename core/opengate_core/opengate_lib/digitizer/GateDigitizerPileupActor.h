@@ -13,6 +13,7 @@
 #include "GateDigiCollectionIterator.h"
 #include "GateTimeSorter.h"
 #include "GateVDigitizerWithOutputActor.h"
+#include "GateVolumeDepthSelector.h"
 #include <G4Cache.hh>
 #include <G4Navigator.hh>
 #include <map>
@@ -43,6 +44,8 @@ public:
 
   void SetGroupVolumeDepth(int depth);
 
+  void SetGroupVolumes(const std::vector<std::string> &names);
+
 protected:
   enum class TimeWindowPolicy {
     NonParalyzable,
@@ -60,7 +63,7 @@ protected:
   TimeWindowPolicy fTimeWindowPolicy;
   AttributePolicy fAttributePolicy;
   PositionAttributePolicy fPositionAttributePolicy;
-  int fGroupVolumeDepth;
+  GateVolumeDepthSelector fGroupVolume;
   double fSortingTime;
   int fSortingBufferSyncThreshold;
   bool fThreadSyncEnabled;

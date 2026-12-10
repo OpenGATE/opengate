@@ -221,6 +221,53 @@ class Digitizer:
 attribute_policy_names = ("max", "min", "first", "last", "energy_winner")
 
 
+def volume_names_option(actor, option_name):
+    """Return the option (group_volume, discretize_volume) as a list of volume
+    names (None if not set). The option is one volume name or a list of names.
+    Fatal error if a name is not an existing volume."""
+    names = actor.user_info[option_name]
+    if names is None:
+        return None
+    if isinstance(names, str):
+        names = [names]
+    if (
+        not isinstance(names, (list, tuple))
+        or len(names) == 0
+        or not all(isinstance(n, str) for n in names)
+    ):
+        fatal(
+            f"Error in the actor '{actor.name}': the option {option_name} must be "
+            f"a volume name or a list of volume names, not {names}."
+        )
+    for n in names:
+        actor.simulation.volume_manager.get_volume(n)
+    return list(names)
+
+
+def check_volume_name_option(actor, option_name):
+    """Check that the option (group_volume, discretize_volume) is one existing
+    volume name or a list of existing volume names."""
+    volume_names_option(actor, option_name)
+
+
+def set_group_volume(actor):
+    """Send the option group_volume to the C++ actor (adder, readout, pileup,
+    dead time, coincidence sorter). Not set: the hit volume itself (depth -1).
+    One name: only its depth in the volume tree is used (all the volumes at
+    this depth). A list: for each hit, the deepest volume of the list among the
+    hit volume and its mothers; the volumes can be at different depths."""
+    names = volume_names_option(actor, "group_volume")
+    if names is None:
+        actor.SetGroupVolumeDepth(-1)
+    elif len(names) == 1:
+        depth = actor.simulation.volume_manager.get_volume(
+            names[0]
+        ).volume_depth_in_tree
+        actor.SetGroupVolumeDepth(depth)
+    else:
+        actor.SetGroupVolumes(names)
+
+
 def check_attribute_policies(actor, computed_attributes=()):
     """
     Check the option attribute_policies of a digitizer that groups digi
@@ -400,7 +447,14 @@ class DigitizerAdderActor(DigitizerWithRootOutput, g4.GateDigitizerAdderActor):
         "group_volume": (
             None,
             {
-                "doc": "FIXME",
+                "doc": "Name of a volume: the hits are grouped by the volume (copy) at the "
+                "same depth in the volume tree as this one, i.e. by the volume, among "
+                "the hit volume and its mothers, at this depth. Only the depth is used: "
+                "one name covers all the volumes at the same depth. If not set, the hits "
+                "are grouped by the volume (copy) in which they are. A list of volume "
+                "names is also accepted, for volumes at different depths (e.g. two "
+                "detector types): each hit is grouped by the deepest volume of the list "
+                "that contains it, and a hit inside none of them stops the simulation.",
             },
         ),
         "attribute_policies": (
@@ -436,8 +490,7 @@ class DigitizerAdderActor(DigitizerWithRootOutput, g4.GateDigitizerAdderActor):
                 f"Error, the policy for the Adder '{self.name}' must be EnergyWinnerPosition or "
                 f"EnergyWeightedCentroidPosition, while is is '{self.policy}'"
             )
-        if self.user_info.group_volume is not None:
-            self.simulation.volume_manager.get_volume(self.user_info.group_volume)
+        check_volume_name_option(self, "group_volume")
         check_attribute_policies(
             self, ("TotalEnergyDeposit", "PostPosition", "GlobalTime")
         )
@@ -447,19 +500,8 @@ class DigitizerAdderActor(DigitizerWithRootOutput, g4.GateDigitizerAdderActor):
         self.InitializeUserInfo(self.user_info)
         self.InitializeCpp()
 
-    def set_group_by_depth(self):
-        # FIXME: this helper is duplicated across multiple digitizer classes.
-        # Refactor the group_volume-to-depth translation into a shared base
-        # implementation once the digitizer hierarchy is cleaned up.
-        depth = -1
-        if self.user_info.group_volume is not None:
-            depth = self.simulation.volume_manager.get_volume(
-                self.user_info.group_volume
-            ).volume_depth_in_tree
-        self.SetGroupVolumeDepth(depth)
-
     def StartSimulationAction(self):
-        self.set_group_by_depth()
+        set_group_volume(self)
         DigitizerBase.StartSimulationAction(self)
         g4.GateDigitizerAdderActor.StartSimulationAction(self)
 
@@ -651,7 +693,7 @@ class DigitizerDeadTimeActor(DigitizerWithRootOutput, g4.GateDigitizerDeadTimeAc
         "group_volume": (
             None,
             {
-                "doc": "Name of the volume in which the dead time effect takes place",
+                "doc": "Name of the volume in which the dead time effect takes place. Same rule as the adder group_volume: one name (its depth is used) or a list of names (volumes at different depths).",
             },
         ),
         "clear_every": (
@@ -696,8 +738,7 @@ class DigitizerDeadTimeActor(DigitizerWithRootOutput, g4.GateDigitizerDeadTimeAc
 
     def resolve_and_validate_config(self, context=None):
         super().resolve_and_validate_config(context=context)
-        if self.user_info.group_volume is not None:
-            self.simulation.volume_manager.get_volume(self.user_info.group_volume)
+        check_volume_name_option(self, "group_volume")
 
     def initialize(self):
         # group_volume existence is validated during resolve_and_validate_config();
@@ -706,20 +747,9 @@ class DigitizerDeadTimeActor(DigitizerWithRootOutput, g4.GateDigitizerDeadTimeAc
         self.InitializeUserInfo(self.user_info)
         self.InitializeCpp()
 
-    def set_group_by_depth(self):
-        # FIXME: this helper is duplicated across multiple digitizer classes.
-        # Refactor the group_volume-to-depth translation into a shared base
-        # implementation once the digitizer hierarchy is cleaned up.
-        depth = -1
-        if self.user_info.group_volume is not None:
-            depth = self.simulation.volume_manager.get_volume(
-                self.user_info.group_volume
-            ).volume_depth_in_tree
-        self.SetGroupVolumeDepth(depth)
-
     def StartSimulationAction(self):
         DigitizerBase.StartSimulationAction(self)
-        self.set_group_by_depth()
+        set_group_volume(self)
         g4.GateDigitizerDeadTimeActor.StartSimulationAction(self)
 
     def EndSimulationAction(self):
@@ -785,7 +815,7 @@ class DigitizerPileupActor(DigitizerWithRootOutput, g4.GateDigitizerPileupActor)
         "group_volume": (
             None,
             {
-                "doc": "Name of the volume in which digis are piled up.",
+                "doc": "Name of the volume in which digis are piled up. Same rule as the adder group_volume: one name (its depth is used) or a list of names (volumes at different depths).",
             },
         ),
         "clear_every": (
@@ -830,28 +860,16 @@ class DigitizerPileupActor(DigitizerWithRootOutput, g4.GateDigitizerPileupActor)
 
     def resolve_and_validate_config(self, context=None):
         super().resolve_and_validate_config(context=context)
-        if self.user_info.group_volume is not None:
-            self.simulation.volume_manager.get_volume(self.user_info.group_volume)
+        check_volume_name_option(self, "group_volume")
 
     def initialize(self):
         DigitizerBase.initialize(self)
         self.InitializeUserInfo(self.user_info)
         self.InitializeCpp()
 
-    def set_group_by_depth(self):
-        # FIXME: this helper is duplicated across multiple digitizer classes.
-        # Refactor the group_volume-to-depth translation into a shared base
-        # implementation once the digitizer hierarchy is cleaned up.
-        depth = -1
-        if self.user_info.group_volume is not None:
-            depth = self.simulation.volume_manager.get_volume(
-                self.user_info.group_volume
-            ).volume_depth_in_tree
-        self.SetGroupVolumeDepth(depth)
-
     def StartSimulationAction(self):
         DigitizerBase.StartSimulationAction(self)
-        self.set_group_by_depth()
+        set_group_volume(self)
         g4.GateDigitizerPileupActor.StartSimulationAction(self)
 
     def EndSimulationAction(self):
@@ -1608,7 +1626,7 @@ class CoincidenceSorterActor(DigitizerWithRootOutput, g4.GateCoincidenceSorterAc
         "group_volume": (
             None,
             {
-                "doc": "Name of the volume in which coincidences are detected.",
+                "doc": "Name of the volume in which coincidences are detected. Same rule as the adder group_volume: one name (its depth is used) or a list of names (volumes at different depths).",
             },
         ),
         "clear_every": (
@@ -1653,28 +1671,16 @@ class CoincidenceSorterActor(DigitizerWithRootOutput, g4.GateCoincidenceSorterAc
 
     def resolve_and_validate_config(self, context=None):
         super().resolve_and_validate_config(context=context)
-        if self.user_info.group_volume is not None:
-            self.simulation.volume_manager.get_volume(self.user_info.group_volume)
+        check_volume_name_option(self, "group_volume")
 
     def initialize(self):
         DigitizerBase.initialize(self)
         self.InitializeUserInfo(self.user_info)
         self.InitializeCpp()
 
-    def set_group_by_depth(self):
-        # FIXME: this helper is duplicated across multiple digitizer classes.
-        # Refactor the group_volume-to-depth translation into a shared base
-        # implementation once the digitizer hierarchy is cleaned up.
-        depth = -1
-        if self.user_info.group_volume is not None:
-            depth = self.simulation.volume_manager.get_volume(
-                self.user_info.group_volume
-            ).volume_depth_in_tree
-        self.SetGroupVolumeDepth(depth)
-
     def StartSimulationAction(self):
         DigitizerBase.StartSimulationAction(self)
-        self.set_group_by_depth()
+        set_group_volume(self)
         g4.GateCoincidenceSorterActor.StartSimulationAction(self)
 
     def EndSimulationAction(self):
@@ -1694,7 +1700,13 @@ class DigitizerReadoutActor(DigitizerAdderActor, g4.GateDigitizerReadoutActor):
         "discretize_volume": (
             None,
             {
-                "doc": "FIXME",
+                "doc": "Name of the volume (e.g. the crystal) whose centre gives the "
+                "position of the single, or a list of names (e.g. two crystal types at "
+                "different depths in the volume tree). All the hits must be inside this "
+                "volume (one of its copies), or the simulation stops. When the position of the single "
+                "(e.g. an energy-weighted centroid) is outside this volume, the single "
+                "goes to the nearest copy among those of its hits; these singles are "
+                "counted in number_of_snapped_singles.",
             },
         ),
     }
@@ -1712,20 +1724,19 @@ class DigitizerReadoutActor(DigitizerAdderActor, g4.GateDigitizerReadoutActor):
         g4.GateDigitizerAdderActor.__init__(self, self.user_info)
         g4.GateDigitizerReadoutActor.__init__(self, self.user_info)
         self.AddActions({"StartSimulationAction", "EndSimulationAction"})
+        # singles whose position was outside discretize_volume (set at the end)
+        self.number_of_snapped_singles = 0
 
     def resolve_and_validate_config(self, context=None):
         super().resolve_and_validate_config(context=context)
         if self.user_info.discretize_volume is None:
             fatal('Please, set the option "discretize_volume"')
-        self.simulation.volume_manager.get_volume(self.user_info.discretize_volume)
+        check_volume_name_option(self, "discretize_volume")
 
     def StartSimulationAction(self):
         DigitizerBase.StartSimulationAction(self)
-        DigitizerAdderActor.set_group_by_depth(self)
-        depth = self.simulation.volume_manager.get_volume(
-            self.discretize_volume
-        ).volume_depth_in_tree
-        self.SetDiscretizeVolumeDepth(depth)
+        set_group_volume(self)
+        self.SetDiscretizeVolumes(volume_names_option(self, "discretize_volume"))
         g4.GateDigitizerReadoutActor.StartSimulationAction(self)
 
     def EndSimulationAction(self):
@@ -1733,6 +1744,12 @@ class DigitizerReadoutActor(DigitizerAdderActor, g4.GateDigitizerReadoutActor):
         # Concrete Python-side finalization belongs in end_simulation_action().
         g4.GateDigitizerReadoutActor.EndSimulationAction(self)
         DigitizerBase.EndSimulationAction(self)
+        self.number_of_snapped_singles = self.GetNumberOfSnappedSingles()
+
+    def recover_user_output(self, actor):
+        # run in a subprocess: also get the count back
+        super().recover_user_output(actor)
+        self.number_of_snapped_singles = actor.number_of_snapped_singles
 
 
 class DigitizerChargeInductionActor(

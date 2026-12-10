@@ -11,6 +11,7 @@
 #include "../GateUniqueVolumeID.h"
 #include "GateTimeSorter.h"
 #include "GateVDigitizerWithOutputActor.h"
+#include "GateVolumeDepthSelector.h"
 #include <G4Threading.hh>
 #include <G4ThreeVector.hh>
 #include <memory>
@@ -37,6 +38,8 @@ public:
 
   void SetGroupVolumeDepth(int depth);
 
+  void SetGroupVolumes(const std::vector<std::string> &names);
+
 protected:
   void DigitInitialize(
       const std::vector<std::string> &attributes_not_in_filler) override;
@@ -61,7 +64,11 @@ protected:
   std::optional<double> fMinTransaxialDistance2{};
   std::optional<double> fMaxAxialDistance{};
   TransaxialPlane fTransaxialPlane{TransaxialPlane::XY};
-  int fGroupVolumeDepth;
+  GateVolumeDepthSelector fGroupVolume;
+  int GroupVolumeHash(const GateUniqueVolumeID *vid) const {
+    return vid->GetIdUpToDepthAsHash(
+        fGroupVolume.GetDepthOrFatal(&vid->fTouchable));
+  }
   double fSortingTime;
   int fSortingBufferSyncThreshold;
   bool fThreadSyncEnabled;

@@ -9,6 +9,7 @@
 #define GateHitAdderInVolume_h
 
 #include "GateDigitizerAdderActor.h"
+#include <vector>
 
 /*
     Helper class used by GateDigitizerAdderActor
@@ -40,6 +41,10 @@ public:
 
   // Attributes with a user-defined policy: index of the selected hit
   GateDigiAttributePolicies::Tracker fAttributeTracker;
+
+  // Readout only: centres (world frame) of the discretize volumes that
+  // contain the hits of this digi
+  std::vector<G4ThreeVector> fDiscretizeCentres;
 
   void Terminate();
 };

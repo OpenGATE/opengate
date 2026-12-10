@@ -8,31 +8,30 @@
 #include "GateDigitizerReadoutActor.h"
 #include "../GateHelpers.h"
 #include "GateDigiAdderInVolume.h"
+#include <G4NavigationHistory.hh>
 #include <G4Navigator.hh>
 #include <G4PhysicalVolumeStore.hh>
+#include <algorithm>
+#include <limits>
 
-G4Mutex SetIgnoredHitsMutex = G4MUTEX_INITIALIZER;
+G4Mutex SetSnappedSinglesMutex = G4MUTEX_INITIALIZER;
 
 GateDigitizerReadoutActor::GateDigitizerReadoutActor(py::dict &user_info)
     : GateDigitizerAdderActor(user_info) {
-  fDiscretizeVolumeDepth = -1;
-  fIgnoredHitsCount = 0;
+  fNumberOfSnappedSingles = 0;
 }
 
 GateDigitizerReadoutActor::~GateDigitizerReadoutActor() = default;
 
-void GateDigitizerReadoutActor::SetDiscretizeVolumeDepth(const int depth) {
-  fDiscretizeVolumeDepth = depth;
+void GateDigitizerReadoutActor::SetDiscretizeVolumes(
+    const std::vector<std::string> &names) {
+  fDiscretizeVolume.SetVolumes(names);
 }
 
 void GateDigitizerReadoutActor::StartSimulationAction() {
   GateDigitizerAdderActor::StartSimulationAction();
-  fIgnoredHitsCount = 0;
-  // check param
-  if (fDiscretizeVolumeDepth <= 0) {
-    Fatal("Error in GateDigitizerReadoutActor, depth (fDiscretizeVolumeDepth) "
-          "must be positive");
-  }
+  fNumberOfSnappedSingles = 0;
+  fDiscretizeVolume.Initialize(fActorName, "discretize_volume");
 }
 
 void GateDigitizerReadoutActor::BeginOfRunAction(const G4Run *run) {
@@ -44,7 +43,7 @@ void GateDigitizerReadoutActor::BeginOfRunAction(const G4Run *run) {
     auto &lr = fThreadLocalReadoutData.Get();
     lr.fNavigator = new G4Navigator();
     lr.fNavigator->SetWorldVolume(world);
-    lr.fIgnoredHitsCount = 0;
+    lr.fNumberOfSnappedSingles = 0;
   } else {
     auto &lr = fThreadLocalReadoutData.Get();
     lr.fNavigator->ResetStackAndState();
@@ -61,7 +60,18 @@ void GateDigitizerReadoutActor::EndOfEventAction(const G4Event * /*unused*/) {
   auto &l = fThreadLocalData.Get();
   auto &lro = fThreadLocalReadoutData.Get();
   while (!iter.IsAtEnd()) {
-    AddDigiPerVolume();
+    auto *adder = AddDigiPerVolume();
+    if (adder != nullptr) {
+      // the hit must be inside a discretize volume
+      const auto *history = &l.volID->get()->fTouchable;
+      const int depth = fDiscretizeVolume.GetDepthOrFatal(history);
+      // keep the centre of its discretize volume (candidate for the single)
+      const auto c =
+          history->GetTransform(depth).InverseTransformPoint(G4ThreeVector());
+      auto &centres = adder->fDiscretizeCentres;
+      if (std::find(centres.begin(), centres.end(), c) == centres.end())
+        centres.push_back(c);
+    }
     iter++;
   }
 
@@ -74,21 +84,29 @@ void GateDigitizerReadoutActor::EndOfEventAction(const G4Event * /*unused*/) {
     // Only store if edep is not zero
     if (digi->fFinalEdep > 0) {
       // Discretize: find the volume that contains the position
-      G4TouchableHistory fTouchableHistory;
+      G4TouchableHistory touchable;
       lro.fNavigator->LocateGlobalPointAndUpdateTouchable(digi->fFinalPosition,
-                                                          &fTouchableHistory);
-
-      /*
-       FIXME:  When computing the centroid, the final position maybe outside the
-       DiscretizeVolume. In that case, should we ignore the hits?
-       */
-
-      // Compute the position of the center of the volume (0,0,0) in the world
-      // coordinate system
+                                                          &touchable);
       G4ThreeVector c;
-      c = fTouchableHistory.GetHistory()
-              ->GetTransform(static_cast<G4int>(fDiscretizeVolumeDepth))
-              .InverseTransformPoint(c);
+      const auto *history = touchable.GetHistory();
+      if (const int depth = fDiscretizeVolume.GetDepth(history);
+          depth != GateVolumeDepthSelector::kNotFound) {
+        // centre of the volume (0,0,0) in the world coordinate system
+        c = history->GetTransform(depth).InverseTransformPoint(c);
+      } else {
+        // The final position is outside the discretize volume (e.g. a
+        // centroid in the gap between two crystals): nearest discretize
+        // volume among those of the hits
+        auto dmin = std::numeric_limits<double>::max();
+        for (const auto &cc : digi->fDiscretizeCentres) {
+          const auto d = (cc - digi->fFinalPosition).mag2();
+          if (d < dmin) {
+            dmin = d;
+            c = cc;
+          }
+        }
+        lro.fNumberOfSnappedSingles++;
+      }
       digi->fFinalPosition.set(c.getX(), c.getY(), c.getZ());
 
       // (all "Fill" calls are thread local)
@@ -112,8 +130,8 @@ void GateDigitizerReadoutActor::EndOfSimulationWorkerAction(
     const G4Run *lastRun) {
   auto &lr = fThreadLocalReadoutData.Get();
   {
-    G4AutoLock mutex(&SetIgnoredHitsMutex);
-    fIgnoredHitsCount += lr.fIgnoredHitsCount;
+    G4AutoLock mutex(&SetSnappedSinglesMutex);
+    fNumberOfSnappedSingles += lr.fNumberOfSnappedSingles;
   }
   GateVDigitizerWithOutputActor::EndOfSimulationWorkerAction(lastRun);
 }

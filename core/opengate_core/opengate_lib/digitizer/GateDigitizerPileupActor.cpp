@@ -74,11 +74,12 @@ void GateDigitizerPileupActor::InitializeUserInfo(py::dict &user_info) {
   if (py::len(user_info) > 0 && user_info.contains("thread_sync_enabled")) {
     fThreadSyncEnabled = DictGetBool(user_info, "thread_sync_enabled");
   }
-  fGroupVolumeDepth = -1;
+  fGroupVolume.SetDepth(-1);
   fInputDigiCollectionName = DictGetStr(user_info, "input_digi_collection");
 }
 
 void GateDigitizerPileupActor::BeginOfRunActionMasterThread(int run_id) {
+  fGroupVolume.Initialize(fActorName, "group_volume");
 
   fTimeSorter = std::make_unique<GateTimeSorter>(fOutputDigiCollectionName);
   fTimeSorter->Init(fInputDigiCollection);
@@ -97,7 +98,12 @@ void GateDigitizerPileupActor::BeginOfRunActionMasterThread(int run_id) {
 }
 
 void GateDigitizerPileupActor::SetGroupVolumeDepth(const int depth) {
-  fGroupVolumeDepth = depth;
+  fGroupVolume.SetDepth(depth);
+}
+
+void GateDigitizerPileupActor::SetGroupVolumes(
+    const std::vector<std::string> &names) {
+  fGroupVolume.SetVolumes(names);
 }
 
 void GateDigitizerPileupActor::DigitInitialize(
@@ -140,7 +146,9 @@ GateDigitizerPileupActor::GetPileupWindowForCurrentVolume(
   // This function looks up the PileupWindow object for the given volume. If it
   // does not yet exist for the volume, it creates a PileupWindow.
 
-  const auto vol_hash = volume->get()->GetIdUpToDepthAsHash(fGroupVolumeDepth);
+  const auto *vid = volume->get();
+  const int depth = fGroupVolume.GetDepthOrFatal(&vid->fTouchable);
+  const auto vol_hash = vid->GetIdUpToDepthAsHash(depth);
 
   // Look up the window based on volume hash.
   auto it = windows.find(vol_hash);
@@ -151,7 +159,7 @@ GateDigitizerPileupActor::GetPileupWindowForCurrentVolume(
     // A PileupWindow object does not yet exist for this volume: create one.
     PileupWindow window;
     window.hash = vol_hash;
-    const auto vol_id = volume->get()->GetIdUpToDepth(fGroupVolumeDepth);
+    const auto vol_id = vid->GetIdUpToDepth(depth);
     // Create a GateDigiCollection for this volume, as a temporary storage for
     // digis that belong to the same time window (the name must be unique).
     window.digis = GateDigiCollectionManager::GetInstance()->NewDigiCollection(

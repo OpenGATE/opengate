@@ -782,7 +782,7 @@ DigitizerAdderActor
 Description
 ~~~~~~~~~~~
 
-This actor groups the hits per different volumes according to the option `group_volume` (by default, this is the deeper volume that contains the hit). All hits occurring in the same event in the same volume are gathered into one single digi according to one of two available policies:
+This actor groups the hits per different volumes according to the option `group_volume` (by default, this is the deeper volume that contains the hit). Only the depth of the `group_volume` in the volume tree is used: each hit goes to the volume (copy) at this depth among its own volume and its mothers. One name is thus enough for all the volumes at the same depth. For volumes at different depths (e.g. two types of crystals in different structures), give a list of names: each hit goes to the deepest volume of the list among its own volume and its mothers, and a hit inside none of them stops the simulation with an error. All hits occurring in the same event in the same volume are gathered into one single digi according to one of two available policies:
 
 - **EnergyWeightedCentroidPosition**:
   - The final energy (`TotalEnergyDeposit`) is the sum of all deposited energy.
@@ -834,17 +834,29 @@ DigitizerReadoutActor
 Description
 ~~~~~~~~~~~
 
-This actor is similar to the :class:`~.opengate.actors.digitizers.DigitizerAdderActor`, with one additional option: the resulting positions of the digi are set at the center of the defined volumes (discretized). The option :attr:`~.opengate.actors.digitizers.DigitizerReadoutActor.discretize_volume` indicates the volume name where the discrete position will be taken.
+This actor is similar to the :class:`~.opengate.actors.digitizers.DigitizerAdderActor`, with one additional option: the resulting positions of the digi are set at the center of the defined volumes (discretized). The option :attr:`~.opengate.actors.digitizers.DigitizerReadoutActor.discretize_volume` indicates the volume name where the discrete position will be taken (e.g. the crystal): the single is at the centre of the copy of this volume that contains its position.
+
+All the hits must be inside the discretize volume (one of its copies), or the simulation stops with an error. For crystals at different depths in the volume tree, give a list of names, e.g. `sc.discretize_volume = ["crystal", "lid_crystal"]`, and, if needed, a list for `group_volume` too.
+
+With the `EnergyWeightedCentroidPosition` policy, and a `group_volume` that contains several crystals, the centroid may fall outside any crystal (in the gap between two crystals). The single then goes to the nearest crystal among those that received energy, as a crystal look-up table does for a block detector. The number of these singles is in `number_of_snapped_singles` after the simulation.
+
+Figure 2 shows both options as lists, for crystals at two depths in the volume tree. The hits of one event in one structure (the head, or the holder of the lid) form one single. Its energy-weighted centroid goes to the centre of the crystal that contains it (solid arrows), or, when it falls in a gap, to the nearest crystal among those that received energy (dashed arrows).
+
+.. image:: ../figures/digitizer_volume_lists.png
+   :target: ../_images/digitizer_volume_lists.png
+   :alt: DigitizerReadoutActor with group_volume and discretize_volume as lists (click to enlarge)
+
+**Figure 2.** DigitizerReadoutActor with ``group_volume = ["head", "holder"]`` and ``discretize_volume = ["crystal", "lidcrystal"]``, ``EnergyWeightedCentroidPosition`` policy, 511 keV photons from the centre (geometry of test170). (a) Side view: the crystals of the head are at depth 2, those of the lid at depth 3. (b, c) Top views of the head and the lid, with a few events: hits, energy-weighted centroid, and final position of the single. Click on the figure to enlarge it.
 
 .. code-block:: python
 
-   sc = sim.add_actor("HitsReadoutActor", "Singles")
+   sc = sim.add_actor("DigitizerReadoutActor", "Singles")
    sc.input_digi_collection = "Hits"
    sc.group_volume = stack.name
    sc.discretize_volume = crystal.name
    sc.policy = "EnergyWeightedCentroidPosition"
 
-Examples are available in test 037.
+Examples are available in test 037 and `test170 <https://github.com/OpenGATE/opengate/blob/master/opengate/tests/src/actors/test170_readout_discretize_volume.py>`_.
 
 Reference
 ~~~~~~~~~
@@ -1095,7 +1107,7 @@ Description
 
 Dead time is the period following the detection of a single during which a detector cannot register a new event.
 The :class:`~.opengate.actors.digitizers.DigitizerDeadTimeActor` simulates this effect by dropping singles that arrive within the dead time interval
-after a previously accepted single, on a per-volume basis (set by `group_volume`).
+after a previously accepted single, on a per-volume basis (set by `group_volume`, a name or a list of names, as for the adder).
 
 Two policies are available, controlled by the `policy` parameter:
 
@@ -1139,7 +1151,7 @@ Description
 Pile‑up occurs when multiple detector interactions happen within a time interval shorter than the resolving/shaping time. As a result,
 their pulses overlap and cannot be distinguished as separate events.
 The :class:`~.opengate.actors.digitizers.DigitizerPileupActor` simulates this by combining singles in the same volume
-(set by `group_volume`) if they occur in a time interval set by `time_window`.
+(set by `group_volume`, a name or a list of names, as for the adder) if they occur in a time interval set by `time_window`.
 
 The actor applies the following rules to combine singles:
 
