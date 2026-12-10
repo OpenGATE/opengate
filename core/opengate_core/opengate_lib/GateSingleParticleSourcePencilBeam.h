@@ -8,6 +8,7 @@
 #ifndef GatePencilBeamSingleParticleSource_h
 #define GatePencilBeamSingleParticleSource_h
 
+#include <memory>
 #include "GateSingleParticleSource.h"
 #include <pybind11/stl.h>
 
@@ -49,11 +50,12 @@ protected:
   std::vector<double> mUYPhi = {0, 0};
   std::vector<double> mSXTheta = {0, 0, 0, 0};
   std::vector<double> mSYPhi = {0, 0, 0, 0};
+      
+  std::unique_ptr<GateRandomMultiGauss> mGaussian2DXTheta =
+    std::make_unique<GateRandomMultiGauss>(mUXTheta, mSXTheta);
 
-  GateRandomMultiGauss *mGaussian2DXTheta =
-      new GateRandomMultiGauss(mUXTheta, mSXTheta);
-  GateRandomMultiGauss *mGaussian2DYPhi =
-      new GateRandomMultiGauss(mUYPhi, mSYPhi);
+  std::unique_ptr<GateRandomMultiGauss> mGaussian2DYPhi =
+    std::make_unique<GateRandomMultiGauss>(mUYPhi, mSYPhi);
 };
 
 #endif // GatePencilBeamSingleParticleSource_h

@@ -18,13 +18,8 @@ GateSingleParticleSourcePencilBeam::GateSingleParticleSourcePencilBeam(
   mSYPhi = {0, 0, 0, 0};
 }
 
-GateSingleParticleSourcePencilBeam::~GateSingleParticleSourcePencilBeam() {
-  delete fPositionGenerator;
-  delete fDirectionGenerator;
-  delete fEnergyGenerator;
-  delete mGaussian2DXTheta;
-  delete mGaussian2DYPhi;
-}
+
+GateSingleParticleSourcePencilBeam::~GateSingleParticleSourcePencilBeam() = default;
 
 void GateSingleParticleSourcePencilBeam::SetPBSourceParam(
     std::vector<double> x_param, std::vector<double> y_param) {
@@ -49,26 +44,18 @@ void GateSingleParticleSourcePencilBeam::SetSourceRotTransl(
 }
 
 void GateSingleParticleSourcePencilBeam::GeneratePrimaryVertex(G4Event *event) {
+
   if (!mIsInitialized) {
 
-    //---------INITIALIZATION - START----------------------
-
-    //==============================================================
-    // Generates primary vertex: pos and dir are correlated and sampled from 2D
-    // Gaussian x-direction
-    delete mGaussian2DXTheta;
-    // convert user input into a 2D Matrix, one sigma;
-    // note: matrix mUX remains zero as initialized
     PhaseSpace(sigmaX, thetaX, epsilonX, convX, mSXTheta);
-    mGaussian2DXTheta = new GateRandomMultiGauss(mUXTheta, mSXTheta);
+    mGaussian2DXTheta =
+        std::make_unique<GateRandomMultiGauss>(mUXTheta, mSXTheta);
 
-    //==============================================================
-    // y-direction
-    delete mGaussian2DYPhi;
     PhaseSpace(sigmaY, thetaY, epsilonY, convY, mSYPhi);
-    mGaussian2DYPhi = new GateRandomMultiGauss(mUYPhi, mSYPhi);
+    mGaussian2DYPhi =
+        std::make_unique<GateRandomMultiGauss>(mUYPhi, mSYPhi);
 
-    //---------INITIALIZATION - END-----------------------
+    mIsInitialized = true;
   }
   //=======================================================
 
