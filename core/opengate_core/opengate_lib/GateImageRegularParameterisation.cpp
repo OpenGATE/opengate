@@ -71,12 +71,18 @@ void GateImageRegularParameterisation::initialize_material(
 void GateImageRegularParameterisation::Construct(
     const std::string &name, G4LogicalVolume *containerLV,
     G4VPhysicalVolume *containerPV, const bool skipEqualMaterials) {
+  std::vector<bool> used(fImageMaterials.size(), false);
   for (auto l : fLabels) {
     if (l >= fImageMaterials.size())
       Fatal("GateImageRegularParameterisation: a label is larger than the "
             "number of materials, for the image " +
             name);
+    used[l] = true;
   }
+  fScanner.fMaterials.clear();
+  for (std::size_t m = 0; m < used.size(); m++)
+    if (used[m])
+      fScanner.fMaterials.push_back(fImageMaterials[m]);
   auto *voxel = new G4Box(name + "_voxel", GetVoxelHalfX(), GetVoxelHalfY(),
                           GetVoxelHalfZ());
   fVoxelLV =

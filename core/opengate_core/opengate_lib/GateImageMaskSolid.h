@@ -84,6 +84,7 @@ protected:
   std::array<int, 3> fSize{};
   std::array<double, 3> fSpacing{};
   std::array<double, 3> fHalf{};
+  std::array<double, 3> fInvSpacing{};
   std::vector<unsigned char> fMask;
   std::vector<float> fDistance;
   double fHalfTol;
@@ -148,6 +149,15 @@ protected:
   // ray / box (slabs), false if no intersection
   bool RayBox(const G4ThreeVector &p, const G4ThreeVector &v, double &t0,
               double &t1) const;
+
+  // the bounding slabs of the inside voxels (a k-DOP, convex): for each
+  // direction n, the min and max of n.x over the inside voxels (+ the
+  // tolerance); they narrow [t0, t1] of a ray (false: the ray misses them)
+  std::vector<G4ThreeVector> fSlabNormals;
+  std::vector<double> fSlabMin, fSlabMax;
+  void BuildSlabs();
+  bool RaySlabs(const G4ThreeVector &p, const G4ThreeVector &v, double &t0,
+                double &t1) const;
 
   void BuildFaces();
 };
