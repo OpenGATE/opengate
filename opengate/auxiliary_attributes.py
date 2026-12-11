@@ -181,6 +181,11 @@ class LastProcessDefinedStepInVolumeAttribute(
 
     The value read for a step includes this step (the process that limited
     this step), whether it is read by an actor, a filter or a digitizer.
+
+    Return ``NotVisited`` until a step in the configured volume hierarchy has
+    been observed, or ``Transportation`` if a step has been observed but no
+    non-transportation process has been stored. With parent propagation enabled,
+    the stored history also includes the inherited parent snapshot.
     """
 
     user_info_defaults = {
