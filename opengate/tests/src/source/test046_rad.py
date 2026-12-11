@@ -70,7 +70,7 @@ if __name__ == "__main__":
     st = f"(tol = {tolerance * 100:.2f} %)"
     i = 0
     for rad in radionuclides:
-        rad_spectrum = get_spectrum(rad, "gamma")
+        rad_spectrum = get_spectrum(rad, "gamma", "icrp107")
         tw = rad_spectrum["weights"].sum()
         tw_d = tw / yields[i] * 100 - 100
         ok = abs(tw_d) <= tolerance * 100

@@ -80,7 +80,7 @@ if __name__ == "__main__":
     source.activity = 50000 * Bq
 
     # add stat actor
-    sim.add_actor("SimulationStatisticsActor", "Stats")
+    sim.add_actor("SimulationStatisticsActor", "stats")
 
     # print list of attributes
     am = g4.GateDigiAttributeManager.GetInstance()

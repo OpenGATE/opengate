@@ -123,7 +123,7 @@ if __name__ == "__main__":
     dose2.img_coord_system = True
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # verbose
@@ -133,7 +133,7 @@ if __name__ == "__main__":
     sim.run()
 
     # print results at the end
-    stat = sim.get_actor("Stats")
+    stat = sim.get_actor("stats")
     # stat.write('output_ref/stat021_ref.txt')
 
     # test pixels in dose #1

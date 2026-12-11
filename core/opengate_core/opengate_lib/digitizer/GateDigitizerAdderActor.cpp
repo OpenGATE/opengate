@@ -47,6 +47,10 @@ void GateDigitizerAdderActor::InitializeUserInfo(py::dict &user_info) {
   // option
   fTimeDifferenceFlag = DictGetBool(user_info, "time_difference");
   fNumberOfHitsFlag = DictGetBool(user_info, "number_of_hits");
+  fGroupByAttributeName = DictGetStr(user_info, "group_by_attribute");
+
+  // optional policies for some attributes: {attribute name: policy}
+  fAttributePolicies.InitializeUserInfo(user_info, "GateDigitizerAdderActor");
 
   // init
   fGroupVolumeDepth = -1;
@@ -79,6 +83,24 @@ void GateDigitizerAdderActor::StartSimulationAction() {
   CheckRequiredAttribute(fInputDigiCollection, "PostPosition");
   CheckRequiredAttribute(fInputDigiCollection, "PreStepUniqueVolumeID");
   CheckRequiredAttribute(fInputDigiCollection, "GlobalTime");
+  if (!fGroupByAttributeName.empty()) {
+    CheckRequiredAttribute(fInputDigiCollection, fGroupByAttributeName);
+    const auto type =
+        fInputDigiCollection->GetDigiAttribute(fGroupByAttributeName)
+            ->GetDigiAttributeType();
+    if (type != 'I') {
+      std::ostringstream oss;
+      oss << "Error in GateDigitizerAdderActor '" << fActorName
+          << "': group_by_attribute '" << fGroupByAttributeName
+          << "' must be an int attribute.";
+      Fatal(oss.str());
+    }
+  }
+
+  // attributes with a policy
+  fAttributePolicies.Check(
+      fInputDigiCollection,
+      {"TotalEnergyDeposit", "PostPosition", "GlobalTime"});
 }
 
 void GateDigitizerAdderActor::DigitInitialize(
@@ -92,6 +114,7 @@ void GateDigitizerAdderActor::DigitInitialize(
     att.emplace_back("TimeDifference");
   if (fNumberOfHitsFlag)
     att.emplace_back("NumberOfHits");
+  fAttributePolicies.AppendNames(att);
   GateVDigitizerWithOutputActor::DigitInitialize(att);
 
   // Get thread local variables
@@ -110,6 +133,9 @@ void GateDigitizerAdderActor::DigitInitialize(
     fOutputNumberOfHitsAttribute =
         fOutputDigiCollection->GetDigiAttribute("NumberOfHits");
 
+  fAttributePolicies.SetCollections(fInputDigiCollection,
+                                    fOutputDigiCollection);
+
   // set input pointers to the attributes needed for computation
   auto &lr = fThreadLocalVDigitizerData.Get();
   lr.fInputIter = fInputDigiCollection->NewIterator();
@@ -124,13 +150,17 @@ void GateDigitizerAdderActor::DigitInitialize(
     lr.fInputIter.TrackAttribute("Weight", &l.weight);
     fWeightsAreUsedFlag = true;
   }
+  if (!fGroupByAttributeName.empty())
+    lr.fInputIter.TrackAttribute(fGroupByAttributeName, &l.group);
 }
 
 void GateDigitizerAdderActor::EndOfEventAction(const G4Event *event) {
   // loop on all hits to group per volume ID
   auto &lr = fThreadLocalVDigitizerData.Get();
   auto &iter = lr.fInputIter;
-  iter.GoToBegin();
+  // no digi in this event: nothing to do
+  if (!iter.GoToBegin())
+    return;
 
   while (!iter.IsAtEnd()) {
     AddDigiPerVolume();
@@ -153,6 +183,7 @@ void GateDigitizerAdderActor::EndOfEventAction(const G4Event *event) {
         fOutputTimeDifferenceAttribute->FillDValue(hit->fDifferenceTime);
       if (fNumberOfHitsFlag)
         fOutputNumberOfHitsAttribute->FillDValue(hit->fNumberOfHits);
+      fAttributePolicies.Fill(hit->fAttributeTracker);
       lr.fDigiAttributeFiller->Fill(hit->fFinalIndex);
     }
   }
@@ -186,6 +217,11 @@ void GateDigitizerAdderActor::AddDigiPerVolume() const {
     std::memcpy(&key.weightBits, l.weight, sizeof(double));
   }
 
+  // 3. Optional group (e.g. the copies of a splitting)
+  key.group = 0;
+  if (!fGroupByAttributeName.empty())
+    key.group = *l.group;
+
   // Find or create an entry in the map for this unique key.
   if (l.fMapOfDigiInVolume.find(key) == l.fMapOfDigiInVolume.end()) {
     // If no entry exists, create a new one.
@@ -194,5 +230,9 @@ void GateDigitizerAdderActor::AddDigiPerVolume() const {
   }
 
   // Update the adder (either newly created or pre-existing).
-  l.fMapOfDigiInVolume[key]->Update(i, *l.edep, *l.pos, *l.time);
+  auto &adder = l.fMapOfDigiInVolume[key];
+  adder->Update(i, *l.edep, *l.pos, *l.time);
+
+  // Attributes with a policy (energy winner: the deposited energy)
+  fAttributePolicies.Update(adder->fAttributeTracker, i, *l.time, *l.edep);
 }

@@ -52,13 +52,13 @@ if __name__ == "__main__":
     sim.run_timing_intervals = [[0, 0.5 * sec]]
 
     # add stat actor
-    sim.add_actor("SimulationStatisticsActor", "Stats")
+    sim.add_actor("SimulationStatisticsActor", "stats")
 
     # start simulation
     # sim.g4_commands_after_init.append("/run/verbose 1")
     sim.run()
 
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     stats.counts.runs = 1
 
     # gate_test4_simulation_stats_actor

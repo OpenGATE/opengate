@@ -99,7 +99,7 @@ if __name__ == "__main__":
     phsp.steps_to_store = "exiting first"
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # print

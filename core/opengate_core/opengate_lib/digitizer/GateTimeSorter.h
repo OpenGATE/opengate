@@ -36,6 +36,7 @@ public:
 
 private:
   bool Ingest();
+  double ThreadTimeSpread() const;
   bool IsFirstUpstream();
   bool ThreadSyncRequired();
   void SetupBarrierIfNeeded();
@@ -65,6 +66,9 @@ private:
     std::atomic<double> value{};
   };
   std::unique_ptr<PaddedAtomicDouble[]> fMaxGlobalTimePerThread;
+  // Lowest GlobalTime ingested first in this run (about the run start time).
+  // Threads that have not ingested any digi yet count as being at that time.
+  std::atomic<double> fFirstGlobalTime;
 
   // Digi storage, sorting and copying
 

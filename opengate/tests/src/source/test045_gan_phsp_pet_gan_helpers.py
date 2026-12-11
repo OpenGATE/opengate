@@ -89,7 +89,7 @@ def create_pet_simulation(sim, param):
             add_voxelized_source(sim, param)
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
 
@@ -113,7 +113,7 @@ def add_voxelized_phantom(sim, param):
         if "capillary" in l:
             mat = "G4_WATER"
         if "cylinder_hole" in l:
-            mat = "G4_LUNG_ICRP"
+            mat = gate_iec.iec_lung
         if "interior" in l:
             mat = "G4_WATER"
         if "sphere" in l:

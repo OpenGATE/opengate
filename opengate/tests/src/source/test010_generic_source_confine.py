@@ -101,7 +101,7 @@ if __name__ == "__main__":
     source.energy.mono = 1 * MeV
 
     # actors
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
 
     dose_actor = sim.add_actor("DoseActor", "dose_actor")
     dose_actor.output_filename = "test010-2.mhd"

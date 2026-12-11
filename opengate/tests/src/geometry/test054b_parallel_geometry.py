@@ -115,7 +115,7 @@ if __name__ == "__main__":
     d2.output_filename = paths.output / "box2_digi.root"
     d2.attributes = d1.attributes
 
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # no secondaries

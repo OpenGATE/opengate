@@ -106,7 +106,7 @@ def create_simulation(output_dir):
     proj.output_filename = "projection.mhd"
     proj.squared_counts.active = True
 
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.output_filename = "stats.txt"
 
     return sim, len(proj.input_digi_collections)

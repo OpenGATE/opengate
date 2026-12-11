@@ -109,7 +109,7 @@ def create_simulation(sim, aa_flag, paths, version):
     )
 
     # add stat actor
-    stat = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stat = sim.add_actor("SimulationStatisticsActor", "stats")
     stat.output_filename = f"stats029{version}.txt"
 
     # hits collection

@@ -169,7 +169,7 @@ if __name__ == "__main__":
     sim.physics_manager.global_production_cuts.electron = 1 * mm
     sim.physics_manager.global_production_cuts.positron = 1 * mm
 
-    s = sim.add_actor("SimulationStatisticsActor", "Stats")
+    s = sim.add_actor("SimulationStatisticsActor", "stats")
     s.track_types_flag = True
 
     # go !

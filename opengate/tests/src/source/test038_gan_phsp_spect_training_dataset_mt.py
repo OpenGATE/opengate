@@ -78,7 +78,7 @@ if __name__ == "__main__":
     bg.energy.mono = 140.5 * keV
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.output_filename = "test038_train_stats.txt"
 
     # phsp
@@ -113,7 +113,7 @@ if __name__ == "__main__":
     # check stats
     print()
     gate.exception.warning(f"Check stats")
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
     stats_ref = utility.read_stats_file(paths.output_ref / "test038_train_stats.txt")
     stats.counts.runs = 1

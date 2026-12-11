@@ -69,7 +69,7 @@ def build_simple_split_run_simulation(output_path, run_timing_intervals, source_
     # original run structure. The dose actor adds a simple standard image output
     # plus a scalar uncertainty output that will be merged back into the live
     # simulation.
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.output_filename = "stats.json"
     stats.keep_data_per_run = True
 
@@ -133,7 +133,7 @@ if __name__ == "__main__":
         source_n,
     )
     single_job_result = single_job_sim.run(number_of_jobs=1)
-    single_job_stats_actor = single_job_sim.get_actor("Stats")
+    single_job_stats_actor = single_job_sim.get_actor("stats")
     print("Stats results single job: ")
     print(single_job_stats_actor.stats)
     single_job_stats_path = single_job_stats_actor.get_output_path()
@@ -251,7 +251,7 @@ if __name__ == "__main__":
     )
 
     async_controller.merge()
-    async_stats_path = async_sim.get_actor("Stats").get_output_path()
+    async_stats_path = async_sim.get_actor("stats").get_output_path()
     async_dose_path = async_sim.get_actor("dose").edep.get_output_path()
     async_uncertainty_path = async_sim.get_actor(
         "dose"

@@ -7,6 +7,14 @@ User guide
 
    user_guide/index
 
+Deep dives
+==========
+
+.. toctree::
+   :maxdepth: 2
+
+   deep_dives/index
+
 Developer guide
 ===============
 

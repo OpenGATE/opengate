@@ -55,7 +55,7 @@ if __name__ == "__main__":
     dose.filter = F.ParticleName == "e-"
 
     # add stat actor
-    stat = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stat = sim.add_actor("SimulationStatisticsActor", "stats")
     stat.track_types_flag = True
     stat.filter = F.ParticleName == "gamma"
     print(stat)

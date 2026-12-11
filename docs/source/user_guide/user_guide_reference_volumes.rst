@@ -33,7 +33,10 @@ Common parameters are:
    respect to the mother volume. We advocate the use of
    ``scipy.spatial.transform.Rotation`` to manage the rotation matrix.
 -  ``color``: a list of 4 values (Red, Green, Blue, Opacity) between 0
-   and 1, e.g. ``[1, 0, 0, 0.5]``. Only used when visualization is on.
+   and 1, e.g. ``[1, 0, 0, 0.5]`` or a string representing a Geant4 color name,
+   including  ``"white"``, ``"grey"``, ``"gray"``,
+   ``"black"``, ``"brown"``, ``"red"``, ``"green"``, ``"blue"``, ``"cyan"``,
+   ``"magenta"``, or ``"yellow"``. Only used when visualization is on.
 - ``style``: forced visualization style for this volume. Can be ``'solid'``,
    or ``'wireframe'``. Otherwise or not set, the volume will be displayed
    according to global visualization style. Only available with qt.
@@ -95,6 +98,88 @@ lower interval bounds provided in ``voxel_materials``. In the example
 above, voxels with label 3 correspond to “G4_ADIPOSE_TISSUE_ICRP”,
 voxels with label 4 correspond to “G4_TISSUE_SOFT_ICRP”, and so forth.
 See test `test009 <https://github.com/OpenGATE/opengate/blob/master/opengate/tests/src/geometry>`_ as an example simulation using an Image volume.
+
+.. _image-volume-voxel-navigation:
+
+Voxel navigation
+~~~~~~~~~~~~~~~~
+
+By default (``voxel_navigation = "nested"``), the voxels are a nested
+parameterisation: a particle makes one step per voxel boundary. With
+
+.. code:: python
+
+   patient.voxel_navigation = "regular"
+
+the voxels are a ``G4PhantomParameterisation`` with the regular navigation of
+Geant4: the consecutive voxels of the same material are crossed in one step,
+the steps stop only where the material changes. It is faster when the
+particles cross many voxels without interaction, for example the free-flight
+photons (``GammaFreeFlightActor``): the attenuation is the same, with several
+times fewer steps. Limits: a step may cross several voxels, so the actors that
+need one step per voxel (energy deposited along the steps of charged
+particles) are less precise; it cannot be used with a dynamic image, nor with
+several placements of the image volume. The Geant4 process that splits the
+energy of a step among the voxels it crosses (``G4ScoreSplittingProcess``) is
+switched off: the opengate actors find the voxel themselves. See test154.
+
+A close but different method is the region-oriented representation of
+[Sarrut2008]_ (the "regionalized" image volume of Gate 6 and later): the voxels
+are grouped into regions of the same material and a distance map gives the
+distance to the next region boundary in one look-up. The regular navigation
+reaches the same steps (one per material change) by walking the voxels
+inside the Geant4 navigator, with no pre-computation.
+
+.. [Sarrut2008] D. Sarrut and L. Guigues, "Region-oriented CT image
+   representation for reducing computing time of Monte Carlo simulations",
+   Medical Physics 35(4), 1452-1463, 2008.
+
+.. _image-volume-outside:
+
+Image volume with an outside
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The solid of an image volume is the box of the image: no other volume can
+be placed in it, even where the image is only air. When volumes must come
+close to the patient (e.g. the heads of a SPECT), they are often put in a
+parallel world, which makes every step more expensive. With
+
+.. code:: python
+
+   patient.voxel_navigation = "regular"
+   patient.outside_threshold = -900
+
+the voxels strictly below the threshold (the raw values of the image, HU
+for a CT) **and** connected to the border of the image (through such
+voxels, by their faces) are "outside": the solid of the image volume is the
+union of the other voxels (``GateImageMaskSolid``), a staircase that follows
+the patient and the table. The outside voxels belong to the mother volume
+(they get its material, logged with the number of outside voxels), and
+other volumes can be placed there, in the same world, without overlap and
+without a parallel world. A closed pocket below the threshold (e.g. gas in
+the bowel) stays inside. Any other mask (e.g. lungs connected to the
+outside by the airways): edit the image before (set the voxels to remove
+below the threshold, or those to keep above it).
+
+Choose the threshold below the values of all the low density materials
+that touch the border of the image: they would become outside, i.e. the
+material of the mother. For example the foam core of an imaging table
+(about -980 to -850 HU in a CT) is connected to the border: with a
+threshold of -700 it becomes air, and the attenuation under the table is
+too low (a few % more counts in the heads that look through the table, in
+a SPECT simulation). With a threshold close to the air (e.g. -980), set
+the voxels that the other volumes cross to -1000 in the image (they must
+be outside), and the small islands of noisy air to -1000 too (they would
+add surfaces for nothing).
+
+It needs ``voxel_navigation = "regular"`` (the steps in the voxels stop at
+the surface of the solid), and the image cannot be dynamic. The actors
+attached to the image volume score nothing in the outside voxels. The
+Geant4 overlap check (``sim.check_volumes_overlap``) uses the real shape:
+it reports a volume that contains an inside voxel. With moving volumes it
+only sees the first position: check the others. See test155 (the solid)
+and test156 (the same energy in volumes next to the image as with a
+parallel world, in less time).
 
 .. _image-volume-visualisation:
 
@@ -393,6 +478,16 @@ The user guide on this will soon be updated and extended.
    param.start = [-(x - 1) * y / 2.0 for x, y in zip(size, tr)]
    param.offset_nb = 1
    param.offset = [0, 0, 0]
+
+Instead of the lattice, the positions of the copies can be given
+explicitly with ``translations`` (a list of 3-vectors, in the frame of the
+mother); ``linear_repeat``, ``start``, ``translation``, ``offset`` and
+``offset_nb`` are then not used. The ``rotation`` is applied to each copy
+around its own centre, the positions are not rotated. Note that this
+rotation is the one of the frame given to Geant4: the copy is turned by
+its inverse. To rotate a whole lattice, rotate the positions as well and
+give the inverse rotation, as done for the GE NM670 collimator
+(``rotate_collimator_holes`` in ``opengate.contrib.spect.ge_discovery_nm670``).
 
 When ``sim.check_volumes_overlap`` is True (the default), each copy of a
 parametrised volume is checked against its mother and against all the

@@ -137,7 +137,7 @@ def test_simulated_time_of_runs():
     source.particle = "gamma"
     source.energy.mono = 100 * gate.g4_units.keV
     source.number_of_primaries = [50, 50, 50]
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.stats.keep_data_per_run = True
     stats.stats.write_to_disk = False
     sim.run(start_new_process=False)

@@ -11,12 +11,12 @@ from opengate.actors.biasingactors import (
 from ..base import UserInfoValidatorBase, process_cls
 from ..exception import fatal, warning
 from ..logger import logger
-from ..utility import g4_units
+from ..utility import g4_units, validate_color
 from .base import SourceBase
 from .utility import (
     all_beta_plus_radionuclides,
     compute_cdf_and_total_yield,
-    get_spectrum,
+    get_lnhb_beta_plus_spectrum,
     _setter_hook_generic_source_particle,
 )
 
@@ -270,45 +270,6 @@ class VisualizationValidator(UserInfoValidatorBase):
 
     __schema__ = set(visualization_parameters().keys())
 
-    def validate_color(self, color, prefix=""):
-        valid_color_str = [
-            "white",
-            "grey",
-            "gray",
-            "black",
-            "brown",
-            "red",
-            "green",
-            "blue",
-            "cyan",
-            "magenta",
-            "yellow",
-        ]
-
-        if isinstance(color, str) and not color in valid_color_str:
-            fatal(
-                f"{prefix}Invalid color name '{color}'. Valid color name options are: {valid_color_str}."
-            )
-        if isinstance(color, list):
-            if len(color) > 4 or len(color) < 3:
-                fatal(
-                    f"{prefix}Color list must have 3 (RGB) or 4 (RGBA) elements. Got {len(color)}."
-                )
-            if len(color) == 3:
-                color.append(1.0)  # Add alpha value of 1.0 if only RGB is provided
-                logger.debug(
-                    f"{prefix}Alpha value of 1.0 is added to the color list since only RGB values are provided."
-                )
-            for i, c in enumerate(color):
-                if not isinstance(c, (int, float, np.number)):
-                    fatal(
-                        f"{prefix}All elements of color list must be numbers. Element {i} is not."
-                    )
-                if c < 0 or c > 1:
-                    fatal(
-                        f"{prefix}All elements of color list must be in the range [0, 1]. Element {i} is {c}."
-                    )
-
     def validate(self, parent_obj, attr_name: str, parent_context: str = None):
         context_name = super().validate(parent_obj, attr_name, parent_context)
         b = getattr(parent_obj, attr_name)
@@ -333,7 +294,7 @@ class VisualizationValidator(UserInfoValidatorBase):
                 f"For source {parent_obj.name}, visualization size must be in the range (0, 20). Got {b.size}. Using 3 instead."
             )
             b.size = 3
-        self.validate_color(b.color, f"For visualization of source {parent_obj.name}: ")
+        validate_color(b.color, f"For visualization of source {parent_obj.name}: ")
         return context_name
 
 
@@ -349,8 +310,6 @@ class GenericSource(SourceBase):
     weight: float
     weight_sigma: float
     user_particle_life_time: float
-    tac_times: list
-    tac_activities: list
     direction_relative_to_attached_volume: bool
     position: Box
     direction: Box
@@ -384,18 +343,6 @@ class GenericSource(SourceBase):
         "user_particle_life_time": (
             -1,
             {"doc": "FIXME "},
-        ),
-        "tac_times": (
-            None,
-            {
-                "doc": "TAC: Time Activity Curve, this set the vector for the times. Must be used with tac_activities."
-            },
-        ),
-        "tac_activities": (
-            None,
-            {
-                "doc": "TAC: Time Activity Curve, this set the vector for the activities. Must be used with tac_times."
-            },
         ),
         "direction_relative_to_attached_volume": (
             False,
@@ -451,7 +398,6 @@ class GenericSource(SourceBase):
         return g4.GateGenericSource()
 
     def resolve_and_validate_config(self, run_timing_intervals, context=None):
-        self.resolve_tac_activity()
         super().resolve_and_validate_config(run_timing_intervals, context=context)
 
         # Check the sub-parameters
@@ -488,7 +434,7 @@ class GenericSource(SourceBase):
         # FIXME put this elsewhere
         if self.particle == "e+":
             if self.energy.type in all_beta_plus_radionuclides:
-                data = get_spectrum(self.user_info.energy.type, "e+", "radar")
+                data = get_lnhb_beta_plus_spectrum(self.user_info.energy.type)
                 ene = data[:, 0] / 1000  # convert from KeV to MeV
                 proba = data[:, 1]
                 cdf, _ = compute_cdf_and_total_yield(proba, ene)
@@ -499,10 +445,7 @@ class GenericSource(SourceBase):
                 g4_source.SetProbabilityCDF(cdf)
 
         self.initialize_start_end_time(run_timing_intervals)
-        runtime_user_info = self.build_runtime_user_info_for_g4_source(g4_source)
-        self.update_tac_activity(g4_source, runtime_user_info)
-        g4_source.InitializeUserInfo(runtime_user_info)
-        # warning for non-used ?
+        self.initialize_g4_source_user_info(g4_source)
 
     def check_confine(self, ui):
         # FIXME: This should rather be a function than a method
@@ -525,28 +468,6 @@ class GenericSource(SourceBase):
             for g4_src in thread_sources
             if g4_src is not None
         )
-
-    def resolve_tac_activity(self):
-        if self.tac_times is None and self.tac_activities is None:
-            return
-        if len(self.tac_times) != len(self.tac_activities):
-            fatal(
-                f"option tac_activities must have the same size as tac_times in source '{self.name}'"
-            )
-        # it is important to set the starting time for this source as the tac
-        # may start later than the simulation timing
-        self.start_time = self.tac_times[0]
-        self.activity = self.tac_activities[0]
-
-    def update_tac_activity(self, g4_source, runtime_user_info=None):
-        if self.tac_times is None and self.tac_activities is None:
-            return
-        tac_activities = (
-            runtime_user_info["tac_activities"]
-            if runtime_user_info is not None
-            else self.tac_activities
-        )
-        g4_source.SetTAC(self.tac_times, tac_activities)
 
     def can_predict_number_of_events(self):
         aa = self.direction.angular_acceptance

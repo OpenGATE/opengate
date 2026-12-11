@@ -74,7 +74,7 @@ def create_simulation(paths, num_threads):
     # Physics
     sim.physics_manager.physics_list_name = "G4EmStandardPhysics_option3"
 
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
 
     # Hits
     hc = sim.add_actor("DigitizerHitsCollectionActor", "Hits")

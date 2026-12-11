@@ -106,7 +106,7 @@ if __name__ == "__main__":
     source.number_of_primaries = 10000
 
     # add a stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # needed for Rayl !

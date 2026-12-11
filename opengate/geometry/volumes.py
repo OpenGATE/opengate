@@ -12,8 +12,9 @@ import opengate_core as g4
 
 from ..base import DynamicGateObject, process_cls
 from . import solids
-from ..utility import ensure_filename_is_str
+from ..utility import ensure_filename_is_str, validate_color
 from ..exception import fatal, warning
+from ..logger import logger
 from ..image import write_itk_image
 from ..image import update_image_py_to_cpp, check_image_direction_is_identity
 from .utility import (
@@ -164,6 +165,7 @@ class VolumeBase(DynamicGateObject, NodeMixin):
                 "doc": (
                     "4 component vector defining the volume's color in visual rendering. "
                     "The first 3 entries are RBG, the 4th is visible/invisible (1 or 0). "
+                    "Can also use Geant4 color name strings, e.g. 'red', 'blue', 'cyan' etc. "
                 )
             },
         ),
@@ -464,8 +466,9 @@ class VolumeBase(DynamicGateObject, NodeMixin):
             self.g4_vis_attributes.SetForceWireframe(True)
         elif self.style == "solid":
             self.g4_vis_attributes.SetForceSolid(True)
-        self.g4_vis_attributes.SetColor(*self.color)
-        self.g4_vis_attributes.SetVisibility(bool(self.color[3]))
+        color = validate_color(self.color, f"Color error for volume {self.name}: ")
+        self.g4_vis_attributes.SetColor(*color)
+        self.g4_vis_attributes.SetVisibility(bool(color[3]))
         self.g4_logical_volume.SetVisAttributes(self.g4_vis_attributes)
 
     def construct_physical_volume(self):
@@ -767,6 +770,28 @@ class TesselatedVolume(RepeatableVolume, solids.TesselatedSolid):
     """
 
 
+def repeat_lattice_translations(
+    linear_repeat, translation, start="auto", offset=(0, 0, 0), offset_nb=1
+):
+    """
+    Positions of the copies of a RepeatParametrisedVolume lattice (numpy array
+    N x 3), in the order of the copy numbers of GateRepeatParameterisation.
+    """
+    rep = np.array(linear_repeat, dtype=int)
+    t = np.array(translation, dtype=float).reshape(3)
+    if isinstance(start, str) and start == "auto":
+        start = -(rep - 1) * t / 2.0
+    else:
+        start = np.array(start, dtype=float)
+    offset = np.array(offset, dtype=float).reshape(3)
+    i, j, k = np.meshgrid(
+        np.arange(rep[0]), np.arange(rep[1]), np.arange(rep[2]), indexing="ij"
+    )
+    ijk = np.stack([i.ravel(), j.ravel(), k.ravel()], axis=1)
+    lattice = start + ijk * t
+    return np.concatenate([lattice + of * offset for of in range(offset_nb)])
+
+
 class RepeatParametrisedVolume(VolumeBase):
     """
     Volume created from another volume via translations.
@@ -787,6 +812,17 @@ class RepeatParametrisedVolume(VolumeBase):
         ),
         "offset_nb": (1, {"doc": "FIXME"}),
         "start": ("auto", {"doc": "FIXME"}),
+        "translations": (
+            None,
+            {
+                "doc": "Explicit positions of the copies (list of 3-vectors, in the frame "
+                "of the mother). If set, they replace the lattice: linear_repeat, start, "
+                "translation, offset and offset_nb are not used. The rotation is applied "
+                "to each copy around its own centre, the positions are not rotated "
+                "(as for the lattice, the rotation is the one of the frame given to "
+                "Geant4: the copy is turned by its inverse)."
+            },
+        ),
     }
 
     def __init__(self, repeated_volume=None, *args, **kwargs):
@@ -799,8 +835,11 @@ class RepeatParametrisedVolume(VolumeBase):
         super().__init__(*args, **kwargs)
         if repeated_volume is not None:
             self.user_info["repeated_volume_name"] = repeated_volume.name
-            if repeated_volume.build_physical_volume is True:
-                repeated_volume.build_physical_volume = False
+        # The physical volume of the repeated volume is not built (the
+        # repetition replaces it), but only once this volume is part of the
+        # simulation: see resolve_references, called by the volume manager.
+        # (A repeater that is created but never added must not remove the
+        # repeated volume from the geometry, #857.)
         self.g4_repeat_parametrisation = None
 
     def close(self):
@@ -808,13 +847,12 @@ class RepeatParametrisedVolume(VolumeBase):
         super().close()
 
     def resolve_references(self):
-        if self.repeated_volume is not None:
-            return
-        if self.user_info["repeated_volume_name"] is None:
-            return
-        self.repeated_volume = self.volume_manager.volumes[
-            self.user_info["repeated_volume_name"]
-        ]
+        if self.repeated_volume is None:
+            name = self.user_info["repeated_volume_name"]
+            if name is None or name not in self.volume_manager.volumes:
+                # not known yet: resolved at the next volume tree update
+                return
+            self.repeated_volume = self.volume_manager.volumes[name]
         self.repeated_volume.build_physical_volume = False
 
     def release_g4_references(self):
@@ -845,12 +883,7 @@ class RepeatParametrisedVolume(VolumeBase):
         self.create_repeat_parametrisation()
 
         # number of copies
-        n = (
-            self.linear_repeat[0]
-            * self.linear_repeat[1]
-            * self.linear_repeat[2]
-            * self.offset_nb
-        )
+        n = self.number_of_copies
 
         # (only daughter)
         # g4.EAxis.kUndefined => faster
@@ -864,6 +897,33 @@ class RepeatParametrisedVolume(VolumeBase):
                 self.g4_repeat_parametrisation,
                 False,  # very slow if True
             )
+        )
+
+    @property
+    def number_of_copies(self):
+        if self.translations is not None:
+            return len(self.translations)
+        return (
+            self.linear_repeat[0]
+            * self.linear_repeat[1]
+            * self.linear_repeat[2]
+            * self.offset_nb
+        )
+
+    def copy_translations(self):
+        """
+        Positions of all the copies in the frame of the mother, in the order
+        of the copy numbers (numpy array N x 3): the explicit translations if
+        set, else the lattice (same order as GateRepeatParameterisation).
+        """
+        if self.translations is not None:
+            return np.asarray(self.translations, dtype=float).reshape(-1, 3)
+        return repeat_lattice_translations(
+            self.linear_repeat,
+            self.translation,
+            self.start,
+            self.offset,
+            self.offset_nb,
         )
 
     def create_repeat_parametrisation(self):
@@ -880,6 +940,14 @@ class RepeatParametrisedVolume(VolumeBase):
             "offset",
             "offset_nb",
         ]
+        tr = None
+        if self.translations is not None:
+            tr = np.asarray(self.translations, dtype=float)
+            if tr.ndim != 2 or tr.shape[1] != 3 or len(tr) == 0:
+                fatal(
+                    f"The translations of the volume '{self.name}' must be a non-empty "
+                    f"list of 3-vectors, while its shape is {tr.shape}."
+                )
         if self.number_of_repetitions > 1:
             fatal(
                 f"The {type(self).name} volume named '{self.name}' has multiple translations/rotations, "
@@ -888,6 +956,8 @@ class RepeatParametrisedVolume(VolumeBase):
         p = {}
         for k in keys:
             p[k] = getattr(self, k)
+        if tr is not None:
+            p["translations"] = tr.tolist()
         self.g4_repeat_parametrisation = g4.GateRepeatParameterisation()
         self.g4_repeat_parametrisation.SetUserInfo(p)
 
@@ -945,6 +1015,34 @@ class ImageVolume(VolumeBase, solids.ImageSolid):
                 "the image intensities.",
             },
         ),
+        "voxel_navigation": (
+            "nested",
+            {
+                "doc": "How Geant4 navigates in the voxels. 'nested' (default): "
+                "nested parameterisation, one step per voxel boundary. 'regular': "
+                "G4PhantomParameterisation with the regular navigation, the "
+                "consecutive voxels of the same material are crossed in one step "
+                "(faster, e.g. for free-flight photons). With 'regular', the steps "
+                "may cross several voxels: not for the actors that need one step "
+                "per voxel. Not with a dynamic image.",
+                "allowed_values": ("nested", "regular"),
+            },
+        ),
+        "outside_threshold": (
+            None,
+            {
+                "doc": "If set, the image volume has an 'outside': the voxels with a "
+                "value (raw image value, e.g. HU for a CT) strictly below this "
+                "threshold and connected to the border of the image (through "
+                "voxels below the threshold, by their faces). The solid of the "
+                "volume is then the union of the other voxels (GateImageMaskSolid), "
+                "not the box of the image: the outside voxels belong to the mother "
+                "volume (they get its material), and other volumes can be placed "
+                "there, in the same world, without overlap. Any other mask (e.g. "
+                "lungs connected to the outside by the airways): edit the image. "
+                "Needs voxel_navigation 'regular'. None (default): the box.",
+            },
+        ),
     }
 
     def __init__(self, *args, **kwargs):
@@ -956,6 +1054,8 @@ class ImageVolume(VolumeBase, solids.ImageSolid):
         # ITK images
         self._itk_image = None  # the input
         self.label_image = None  # image storing material labels
+        # the outside voxels (numpy bool, z y x), with outside_threshold
+        self.outside_mask = None
         # G4 references (additionally to those in base class)
         self.g4_physical_x = None
         self.g4_physical_y = None
@@ -976,6 +1076,7 @@ class ImageVolume(VolumeBase, solids.ImageSolid):
         return_dict["g4_logical_z"] = None
         return_dict["g4_voxel_param"] = None
         return_dict["g4_vis_attributes_logical_slices"] = None
+        return_dict["outside_mask"] = None
         return_dict["slice_xy"] = None
         return_dict["slice_xz"] = None
         return_dict["slice_yz"] = None
@@ -1088,19 +1189,108 @@ class ImageVolume(VolumeBase, solids.ImageSolid):
             self.volume_manager.find_or_build_material(m)
         self.itk_image = self.load_input_image()
         self.label_image = self.create_label_image()
+        self.outside_mask = None
+        if self.outside_threshold is not None:
+            self.apply_outside_mask()
         if self.dump_label_image:
             self.save_label_image()
         # set attributes of the solid
         self.half_size_mm = 0.5 * self.size_pix * self.spacing
         self.half_spacing = 0.5 * self.spacing
         self.construct_material()
-        self.construct_solid()
-        # the slices are only displayed by the visualisation
-        if self.simulation is not None and self.simulation.visu:
+        if self.outside_mask is None:
+            self.construct_solid()
+        else:
+            self.construct_mask_solid()
+        # the slices are only displayed by the visualisation (not with an
+        # outside: the mask solid is drawn as its box)
+        if (
+            self.simulation is not None
+            and self.simulation.visu
+            and self.outside_mask is None
+        ):
             self.construct_slices()
         self.construct_logical_volume()
         self.g4_voxel_param = self.create_image_parametrisation()
         self.construct_physical_volume()
+
+    def compute_outside_mask(self, itk_image=None):
+        """The outside voxels (numpy bool array, z y x): the voxels strictly
+        below outside_threshold and connected (by the faces) to the border
+        of the image."""
+        from scipy.ndimage import label
+
+        if itk_image is None:
+            itk_image = self.itk_image
+        below = itk.array_view_from_image(itk_image) < self.outside_threshold
+        components, _ = label(below)  # 6-connectivity
+        border = np.concatenate(
+            [
+                components[[0, -1], :, :].ravel(),
+                components[:, [0, -1], :].ravel(),
+                components[:, :, [0, -1]].ravel(),
+            ]
+        )
+        border = np.unique(border[border > 0])
+        return np.isin(components, border)
+
+    def apply_outside_mask(self):
+        """Compute the outside voxels, give them the material of the mother
+        volume in the label image (they are never entered by the
+        navigation, it is a safety), log what they were."""
+        if self.voxel_navigation != "regular":
+            fatal(
+                f"Image volume '{self.name}': outside_threshold needs "
+                f"voxel_navigation = 'regular' (it is '{self.voxel_navigation}')"
+            )
+        if any("image" in dp for dp in (self.dynamic_params or {}).values()):
+            fatal(
+                f"Image volume '{self.name}': outside_threshold cannot be used "
+                f"with a dynamic image"
+            )
+        self.outside_mask = self.compute_outside_mask()
+        mother = self.volume_manager.get_volume(self.mother)
+        mother_material = getattr(mother, "material", None)
+        if mother_material is None:
+            fatal(
+                f"Image volume '{self.name}': outside_threshold, cannot find the "
+                f"material of the mother volume '{self.mother}'"
+            )
+        if mother_material not in self.material_to_label_lut:
+            self.material_to_label_lut[mother_material] = len(
+                self.material_to_label_lut
+            )
+            self.volume_manager.find_or_build_material(mother_material)
+        labels = itk.array_view_from_image(self.label_image)
+        label_to_material = {v: k for k, v in self.material_to_label_lut.items()}
+        values, counts = np.unique(labels[self.outside_mask], return_counts=True)
+        before = ", ".join(
+            f"{label_to_material[v]} {c}" for v, c in zip(values, counts)
+        )
+        labels[self.outside_mask] = self.material_to_label_lut[mother_material]
+        n = int(self.outside_mask.sum())
+        logger.info(
+            f"Image volume '{self.name}': {n} outside voxels "
+            f"({100.0 * n / self.outside_mask.size:.1f} %), threshold "
+            f"{self.outside_threshold}; their materials were: {before}; "
+            f"now {mother_material} (the mother volume '{self.mother}')"
+        )
+        if n == self.outside_mask.size:
+            fatal(f"Image volume '{self.name}': all the voxels are outside")
+
+    def construct_mask_solid(self):
+        from ..image import compute_outside_distance_map
+
+        inside = ~self.outside_mask
+        spacing = [float(s) for s in self.spacing]
+        size = [int(s) for s in self.size_pix]
+        self.g4_solid = g4.GateImageMaskSolid(self.name)
+        self.g4_solid.SetMask(
+            size,
+            spacing,
+            inside.astype(np.uint8),
+            compute_outside_distance_map(inside, spacing),
+        )
 
     def get_visu_window(self, image_array):
         if self.visu_window is not None:
@@ -1149,6 +1339,17 @@ class ImageVolume(VolumeBase, solids.ImageSolid):
     def construct_physical_volume(self):
         super().construct_physical_volume()
 
+        if self.voxel_navigation == "regular":
+            if len(self.g4_physical_volumes) != 1:
+                fatal(
+                    f"Image volume '{self.name}': voxel_navigation 'regular' "
+                    f"needs a single placement of the image volume"
+                )
+            self.g4_voxel_param.Construct(
+                self.name, self.g4_logical_volume, self.g4_physical_volumes[0], True
+            )
+            return
+
         self.g4_physical_y = g4.G4PVReplica(
             self.name + "_Y",
             self.g4_logical_y,
@@ -1182,20 +1383,23 @@ class ImageVolume(VolumeBase, solids.ImageSolid):
 
     def construct_logical_volume(self):
         super().construct_logical_volume()
-        self.g4_logical_x = g4.G4LogicalVolume(
-            self.g4_solid_x, self.g4_material, self.name + "_log_X"
-        )
-        self.g4_logical_y = g4.G4LogicalVolume(
-            self.g4_solid_y, self.g4_material, self.name + "_log_Y"
-        )
-        self.g4_logical_z = g4.G4LogicalVolume(
-            self.g4_solid_z, self.g4_material, self.name + "_log_Z"
-        )
-        self.g4_vis_attributes_logical_slices = g4.G4VisAttributes()
-        self.g4_vis_attributes_logical_slices.SetVisibility(bool(False))
-        self.g4_logical_x.SetVisAttributes(self.g4_vis_attributes_logical_slices)
-        self.g4_logical_y.SetVisAttributes(self.g4_vis_attributes_logical_slices)
-        self.g4_logical_z.SetVisAttributes(self.g4_vis_attributes_logical_slices)
+        # the replicas of the nested parameterisation (not used by the
+        # regular navigation, see GateImageRegularParameterisation)
+        if self.voxel_navigation == "nested":
+            self.g4_logical_x = g4.G4LogicalVolume(
+                self.g4_solid_x, self.g4_material, self.name + "_log_X"
+            )
+            self.g4_logical_y = g4.G4LogicalVolume(
+                self.g4_solid_y, self.g4_material, self.name + "_log_Y"
+            )
+            self.g4_logical_z = g4.G4LogicalVolume(
+                self.g4_solid_z, self.g4_material, self.name + "_log_Z"
+            )
+            self.g4_vis_attributes_logical_slices = g4.G4VisAttributes()
+            self.g4_vis_attributes_logical_slices.SetVisibility(bool(False))
+            self.g4_logical_x.SetVisAttributes(self.g4_vis_attributes_logical_slices)
+            self.g4_logical_y.SetVisAttributes(self.g4_vis_attributes_logical_slices)
+            self.g4_logical_z.SetVisAttributes(self.g4_vis_attributes_logical_slices)
         # the visualisation draws the image box and its slices (GateImageBox),
         # never the voxels: do not let Geant4 visit the (millions of) voxels
         # each time the scene is drawn, it makes the Qt viewer very slow
@@ -1316,7 +1520,10 @@ class ImageVolume(VolumeBase, solids.ImageSolid):
                 self.label_image = self.create_label_image()
             label_image = self.label_image
         # initialize parametrisation
-        g4_voxel_param = g4.GateImageNestedParameterisation()
+        if self.voxel_navigation == "regular":
+            g4_voxel_param = g4.GateImageRegularParameterisation()
+        else:
+            g4_voxel_param = g4.GateImageNestedParameterisation()
 
         # send image to cpp size
         update_image_py_to_cpp(label_image, g4_voxel_param.cpp_edep_image, True)
@@ -1327,6 +1534,11 @@ class ImageVolume(VolumeBase, solids.ImageSolid):
 
     def update_label_image(self, label_image):
         """Needed for dynamic image parametrisation."""
+        if self.voxel_navigation == "regular":
+            fatal(
+                f"Image volume '{self.name}': voxel_navigation 'regular' cannot be "
+                f"used with a dynamic image"
+            )
         # send image to cpp size
         update_image_py_to_cpp(label_image, self.g4_voxel_param.cpp_edep_image, True)
         self.g4_voxel_param.initialize_image()

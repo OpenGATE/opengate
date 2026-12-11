@@ -3,6 +3,20 @@ name: ci_test_wheel
 runs:
   using: "composite"
   steps:
+  # the free disk of the ubuntu runners is sometimes not enough for the
+  # wheels, the test data, torch and the test output ("No space left on
+  # device"). Remove large preinstalled tools that the tests do not use (the
+  # python of setup-python is in /opt/hostedtoolcache, kept).
+  - name: Free disk space
+    if: runner.os == 'Linux'
+    shell: bash {0}
+    run: |
+         df -h /
+         sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+           /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+           /usr/local/share/powershell /usr/share/swift
+         sudo docker image prune --all --force > /dev/null
+         df -h /
   - name: Run tests
     shell: bash {0}
     run: |
@@ -54,7 +68,9 @@ runs:
           # garf: ARF actor (test128)
           pip install garf
           pip install pytomography hist
-          pip install dist/opengate_core-*-${PYTHONFOLDER}-${OSNAME}*_${PLATFORM}64.whl
+          # stop if the opengate_core wheel is missing (build failed or cancelled):
+          # otherwise pip installs the opengate_core of PyPI (dependency of opengate)
+          pip install dist/opengate_core-*-${PYTHONFOLDER}-${OSNAME}*_${PLATFORM}64.whl || { echo "No opengate_core wheel for ${PYTHONFOLDER} ${OSNAME} in dist/ (build failed or cancelled?)"; ls dist; exit 1; }
           pip install dist/opengate-*.whl
           export GIT_SSL_NO_VERIFY=1
           # write the test output immediately, and print a stack trace if a test

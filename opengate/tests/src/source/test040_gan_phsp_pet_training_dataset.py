@@ -77,7 +77,7 @@ if __name__ == "__main__":
     bg.energy.type = "Ga68"
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.output_filename = "test040_train_stats.txt"
 
     # phsp

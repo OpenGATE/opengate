@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
-import os
 from scipy.spatial.transform import Rotation
 import opengate as gate
 from opengate.tests import utility
@@ -15,8 +14,6 @@ if __name__ == "__main__":
     sim.random_seed = "auto"
     sim.output_dir = paths.output
     sim.number_of_threads = 2
-    if os.name == "nt":
-        sim.number_of_threads = 1
     archive_filename = "simulation.json"
     print(paths)
 
@@ -53,12 +50,12 @@ if __name__ == "__main__":
     debug.debug_flag = True
 
     # add stat actor
-    stat = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stat = sim.add_actor("SimulationStatisticsActor", "stats")
     stat.track_types_flag = True
 
     # start simulation in another process
     sim.run(start_new_process=True)
-    sim.to_json_file(filename=archive_filename)
+    sim.to_json_file(directory=sim.output_dir, filename=archive_filename)
 
     # print results at the end
     print(stat)

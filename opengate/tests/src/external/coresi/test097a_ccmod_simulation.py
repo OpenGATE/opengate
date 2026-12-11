@@ -56,7 +56,7 @@ if __name__ == "__main__":
     print(f"Abs file: {abs_file}")
 
     # stats
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.output_filename = "stats.txt"
 
     # physics

@@ -160,7 +160,7 @@ if __name__ == "__main__":
     )
 
     # stat actor
-    s = sim.add_actor("SimulationStatisticsActor", "Stats")
+    s = sim.add_actor("SimulationStatisticsActor", "stats")
     s.track_types_flag = True
 
     # Physic list and cuts

@@ -21,6 +21,8 @@ GateDigitizerProjectionActor::GateDigitizerProjectionActor(py::dict &user_info)
   fActions.insert("EndOfEventAction");
   fActions.insert("BeginOfRunAction");
   fActions.insert("EndOfRunAction");
+  // the event actions only process the digi of the current event
+  fEventActionsPolicy = GateVActor::kSkipEventActionsWithoutHit;
   fPhysicalVolumeName = "None";
   fSquaredImageIsEnabled = false;
   fImage = nullptr;
@@ -48,7 +50,6 @@ void GateDigitizerProjectionActor::SetPhysicalVolumeName(
 
 void GateDigitizerProjectionActor::EnableSquaredImage(const bool b) {
   fSquaredImageIsEnabled = b;
-  // FIXME check if weight exists ?
 }
 
 // Called when the simulation starts
@@ -151,22 +152,27 @@ void GateDigitizerProjectionActor::BeginOfRunAction(const G4Run *run) {
 }
 
 void GateDigitizerProjectionActor::EndOfEventAction(const G4Event * /*event*/) {
-  const auto run = G4RunManager::GetRunManager()->GetCurrentRun()->GetRunID();
+  // most events have no digi: the run is only read when needed
+  int run = -1;
   for (size_t channel = 0; channel < fInputDigiCollections.size(); channel++) {
+    const auto *hc = fInputDigiCollections[channel];
+    const auto begin = hc->GetBeginOfEventIndex();
+    const auto end = hc->GetSize();
+    // If no new hits, do nothing
+    if (end <= begin)
+      continue;
+    if (run < 0)
+      run = G4RunManager::GetRunManager()->GetCurrentRun()->GetRunID();
     const auto slice = channel + run * fInputDigiCollections.size();
-    ProcessSlice(slice, channel);
+    ProcessSlice(slice, channel, begin, end);
   }
 }
 
 void GateDigitizerProjectionActor::ProcessSlice(const size_t slice,
-                                                const size_t channel) const {
+                                                const size_t channel,
+                                                const size_t begin,
+                                                const size_t end) const {
   const auto &l = fThreadLocalData.Get();
-  const auto *hc = fInputDigiCollections[channel];
-  const auto index = hc->GetBeginOfEventIndex();
-  const auto n = hc->GetSize() - index;
-  // If no new hits, do nothing
-  if (n <= 0)
-    return;
 
   // FIXME store other attributes somewhere ?
   const auto &pos = *l.fInputPos[channel];
@@ -177,7 +183,7 @@ void GateDigitizerProjectionActor::ProcessSlice(const size_t slice,
       G4RunManager::GetRunManager()->GetCurrentEvent()->GetEventID();
 
   // loop on channels
-  for (size_t i = index; i < hc->GetSize(); i++) {
+  for (size_t i = begin; i < end; i++) {
     // get position from the input collection
     for (auto j = 0; j < 3; j++)
       point[j] = pos[i][j];
@@ -187,15 +193,13 @@ void GateDigitizerProjectionActor::ProcessSlice(const size_t slice,
       // force the slice according to the channel
       pindex[2] = slice;
 
-      // Take particle weight into account (if in the attribute list)
-      if (!weights.empty()) {
-        ImageAddValue<ImageType>(l.fLocalImage, pindex, weights[i]);
-        if (fSquaredImageIsEnabled) {
-          // like dose: square must be taken after each event, not each "hit"
-          ScoreSquaredValue(pindex, current_event_id, weights[i]);
-        }
-      } else {
-        ImageAddValue<ImageType>(l.fLocalImage, pindex, 1.0);
+      // Take particle weight into account (if in the attribute list,
+      // otherwise 1)
+      const double w = weights.empty() ? 1.0 : weights[i];
+      ImageAddValue<ImageType>(l.fLocalImage, pindex, w);
+      if (fSquaredImageIsEnabled) {
+        // like dose: square must be taken after each event, not each "hit"
+        ScoreSquaredValue(pindex, current_event_id, w);
       }
     } else {
       // Should never be here (?)
@@ -245,6 +249,8 @@ GateDigitizerProjectionActor::GetRunRegion(const int run_id) const {
 }
 
 void GateDigitizerProjectionActor::EndOfRunAction(const G4Run *run) {
+  // digis released at the end of the run by an upstream time-sorting actor
+  EndOfEventAction(nullptr);
   auto &l = fThreadLocalData.Get();
   const auto run_region = GetRunRegion(run->GetRunID());
   MergeLocalImageToGlobal(l.fLocalImage, fImage, run_region);

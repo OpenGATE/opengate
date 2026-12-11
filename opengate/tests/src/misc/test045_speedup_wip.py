@@ -102,7 +102,7 @@ def run_test_045_speedrun(
     sim.run()
 
     # print
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
 
     # save

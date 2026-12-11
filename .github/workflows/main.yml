@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  GEANT4_VERSION: 'v11.4.2'
+  GEANT4_VERSION: 'v11.4.3'
   ITK_VERSION: 'v5.4.4'
 
 jobs:
@@ -58,14 +58,17 @@ jobs:
         path: dist/
 
   find_core_wheels_to_reuse:
-    # a pull request that does not change opengate_core reuses the wheels of
-    # a master run (see the script); the label "build-core" forces the build
+    # the matrix of the opengate_core wheels (OS x Python) of the build and
+    # test jobs, and whether these wheels are reused from a master run: a
+    # pull request or a push to master that does not change opengate_core
+    # reuses them (see the script); the label "build-core" forces the build
     runs-on: ubuntu-24.04
     permissions:
       actions: read
       contents: read
     outputs:
       reuse_run_id: ${{ steps.find.outputs.reuse_run_id }}
+      matrix: ${{ steps.find.outputs.matrix }}
     steps:
     - name: Checkout github repo
       uses: actions/checkout@v6
@@ -76,6 +79,7 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
         EVENT_NAME: ${{ github.event_name }}
+        REF: ${{ github.ref }}
         LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
       run: bash .github/workflows/find_core_wheels_to_reuse.sh
 
@@ -111,8 +115,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        # OS x Python, see find_core_wheels_to_reuse.sh: pull requests 3.10 and
+        # 3.14 only (the label "full-matrix", set before the push, forces all of
+        # them); push to master: all, but macOS 3.10 and 3.14 only; schedule,
+        # tags: all
+        include: ${{ fromJSON(needs.find_core_wheels_to_reuse.outputs.matrix) }}
     steps:
     - name: Checkout github repo
       uses: actions/checkout@v6
@@ -192,22 +199,6 @@ jobs:
       with:
         python-version: ${{ matrix.python-version }}
         architecture: 'x64'
-    - name: Get OS version
-      id: get-os-version
-      shell: bash -l {0}
-      run: |
-        varOS=`cat /etc/os-release | grep "VERSION=" | grep -oP '(?<=\").*?(?=\")'`
-        varOS=($varOS)
-        varOS=${varOS[0]}
-        varOS="${varOS}-intel"
-        echo "release=${varOS}" >> $GITHUB_OUTPUT
-    - name: Cache modules
-      id: cache_opengate_core_dependencies
-      uses: actions/cache@v5
-      with:
-        path: ~/software
-        key: ${{ runner.os }}-${{ steps.get-os-version.outputs.release }}_geant4_${{ env.GEANT4_VERSION }}_itk_${{ env.ITK_VERSION }}_build
-        restore-keys: ${{ runner.os }}-${{ steps.get-os-version.outputs.release }}_geant4_${{ env.GEANT4_VERSION }}_itk_${{ env.ITK_VERSION }}_build
     - name: Create opengate_core_novis Wheel Linux
       run: |
           if [ ${{ matrix.python-version }} == "3.10" ]; then
@@ -278,7 +269,7 @@ jobs:
 
 #  ssh_session:
 #    env:
-#      GEANT4_VERSION: 'v11.4.2'
+#      GEANT4_VERSION: 'v11.4.3'
 #      ITK_VERSION: 'v5.4.4'
 #    runs-on: macos-13
 #    steps:
@@ -350,19 +341,22 @@ jobs:
       with:
         name: opengate-tests-data
         path: tests_data/artifacts
-        retention-days: 1
+        # 3 days: a single test job can still be re-run the next days
+        retention-days: 3
         compression-level: 0
 
   test_wheel_pr:
     runs-on: ${{ matrix.os }}
-    needs: [build_opengate_wheel, build_opengate_core_wheel_pr, reuse_opengate_core_wheels, prepare_test_data]
+    # a test job takes 15 to 40 min: a hang fails after 1.5 h (default: 6 h)
+    timeout-minutes: 90
+    needs: [find_core_wheels_to_reuse, build_opengate_wheel, build_opengate_core_wheel_pr, reuse_opengate_core_wheels, prepare_test_data]
     # one of build_opengate_core_wheel_pr and reuse_opengate_core_wheels is skipped
     if: ${{ !cancelled() && !failure() }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        # same OS x Python as build_opengate_core_wheel_pr
+        include: ${{ fromJSON(needs.find_core_wheels_to_reuse.outputs.matrix) }}
     steps:
     - name: Checkout github repo
       uses: actions/checkout@v6

@@ -46,7 +46,7 @@ if __name__ == "__main__":
     # sim.g4_commands_after_init.append("/tracking/verbose 1")
     sim.run()
 
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
 
     # gate_test4_simulation_stats_actor

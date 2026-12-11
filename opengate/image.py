@@ -291,17 +291,22 @@ def align_image_with_physical_volume(
 
 
 def create_image_with_extent(extent, spacing=(1, 1, 1), margin=0):
+    # extent: two opposite corners (lists, tuples or arrays); margin in voxels
+    lower = np.asarray(extent[0], dtype=float)
+    upper = np.asarray(extent[1], dtype=float)
     # define the new size and spacing
     spacing = np.array(spacing).astype(float)
-    size = np.ceil((extent[1] - extent[0]) / spacing).astype(int) + 2 * margin
+    size = np.ceil((upper - lower) / spacing).astype(int) + 2 * margin
 
     # create image
     image = create_3d_image(size, spacing)
 
-    # The origin is considered to be at the center of first pixel.
-    # It is set such that the image is at the exact extent (bounding volume).
-    # The volume contour thus goes through the center of the first pixel.
-    origin = extent[0] + spacing / 2.0 - margin
+    # The origin is the center of the first pixel (ITK convention).
+    # Without margin, the lower corner of the extent is the edge (not the
+    # center) of the first pixel: the image covers the extent (the upper side
+    # is rounded up to a whole number of pixels). The margin adds whole pixels
+    # on each side, so the image stays centered on the extent.
+    origin = lower + spacing / 2.0 - margin * spacing
     image.SetOrigin(origin)
     return image
 
@@ -313,11 +318,23 @@ def create_image_with_volume_extent(volume, spacing=(1, 1, 1), margin=0):
     p_min = []
     p_max = []
     for vol in volume:
+        # bounding box of the solid (in its own frame), rotated and translated:
+        # the extent is the bounding box of its 8 corners
+        # FIXME: make this work in case if repeated volumes
         pMin_g4vec, pMax_g4vec = vol.bounding_limits
-        p_min.append(
-            vec_g4_as_np(pMin_g4vec) + vol.translation_list[0]
-        )  # FIXME: make this work in case if repeated volumes
-        p_max.append(vec_g4_as_np(pMax_g4vec) + vol.translation_list[0])
+        lo, hi = vec_g4_as_np(pMin_g4vec), vec_g4_as_np(pMax_g4vec)
+        corners = np.array(
+            [
+                [x, y, z]
+                for x in (lo[0], hi[0])
+                for y in (lo[1], hi[1])
+                for z in (lo[2], hi[2])
+            ]
+        )
+        rot = np.asarray(vol.rotation_list[0], dtype=float)
+        corners = corners @ rot.T + np.asarray(vol.translation_list[0], dtype=float)
+        p_min.append(corners.min(axis=0))
+        p_max.append(corners.max(axis=0))
 
     extent_lower = np.min(p_min, axis=0)
     extent_upper = np.max(p_max, axis=0)
@@ -592,3 +609,30 @@ def resample_itk_image(
         image, like, default_pixel_value=default_pixel_value, linear=linear
     )
     return image
+
+
+def compute_outside_distance_map(inside, spacing):
+    """
+    The distance map of the outside voxels of a mask, for GateImageMaskSolid
+    (an image volume with an outside).
+
+    inside: numpy array (z, y, x), True (non zero) for the inside voxels.
+    spacing: (x, y, z) in mm.
+    Returns a float32 array (z, y, x): for each outside voxel, a lower bound
+    of the distance from any point of the voxel to the inside region; 0 for
+    the inside voxels. It is the Euclidean distance between the voxel
+    centres (exact, scipy) minus one voxel diagonal: the point is within half
+    a diagonal of the centre of its voxel, and the nearest inside voxel
+    extends half a diagonal around its centre.
+    """
+    from scipy.ndimage import distance_transform_edt
+
+    inside = np.asarray(inside) != 0
+    if not inside.any():
+        # no inside voxel: any large value (the ray march jumps to the end)
+        return np.full(inside.shape, 1e30, dtype=np.float32)
+    sampling = np.asarray(spacing, dtype=float)[::-1]  # (z, y, x)
+    d = distance_transform_edt(~inside, sampling=sampling)
+    d -= np.sqrt(np.sum(sampling**2))
+    d[d < 0] = 0
+    return d.astype(np.float32)

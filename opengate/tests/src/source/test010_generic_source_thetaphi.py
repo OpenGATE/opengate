@@ -75,7 +75,7 @@ if __name__ == "__main__":
     source.energy.mono = 1 * MeV
 
     # actors
-    stats_actor = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats_actor = sim.add_actor("SimulationStatisticsActor", "stats")
 
     phsp_actor = sim.add_actor("PhaseSpaceActor", "phspActor")
     phsp_actor.output_filename = "test010-thetaphi-phsp.root"

@@ -1,12 +1,10 @@
 from box import Box
 import pathlib
 import numpy as np
-import json
-import re
-import icrp107_database
+import radionuclide_data as rd
 
 from ..utility import g4_units
-from ..exception import fatal
+from ..exception import fatal, warning
 
 gate_source_path = pathlib.Path(__file__).parent.resolve()
 
@@ -22,28 +20,85 @@ all_beta_plus_radionuclides = [
     "Rb82",
 ]
 
-icrp107_emissions = [
-    "alpha",
-    "beta-",
-    "beta+",
-    "gamma",
-    "X",
-    "neutron",
-    "auger",
-    "IE",
-    "alpha recoil",
-    "annihilation",
-    "fission",
-    "betaD",
-    "b-spectra",  # beta spectras, both beta+ and beta-
-]
-
-DEFAULT_DATABASE = "icrp107"
+# The decay data come from the package radionuclide-data
+# (https://github.com/OpenGATE/radionuclide-data), see the deep dive
+# "Radionuclide decay data: ICRP 107, ENSDF and DDEP compared".
+# The beta+ spectra of energy.type = "F18" (etc.) are BetaShape 2.2 spectra
+# of the LNHB, in opengate/sources/beta_plus_spectra (get_lnhb_beta_plus_spectrum).
+# get_spectrum and set_source_energy_spectrum have no default database: the
+# choice changes the yields by several % (Lu177: ICRP 107 is 3 to 6 % above
+# ENSDF and DDEP), so it must be written in the script.
+# DEFAULT_DATABASE is the default of the tools (opengate_dose_rate, SPECT
+# config), which record it in their parameters: ENSDF, the data of the
+# radioactive decay of Geant4 (a source with a spectrum emits the same as an
+# ion source), and ICRP 107 when ENSDF has no absolute intensities.
+DEFAULT_DATABASE = ["ensdf", "icrp107"]
+RADIONUCLIDE_DATABASES = ["icrp107", "ensdf", "ddep"]
+ALL_DATABASES = RADIONUCLIDE_DATABASES
 DEFAULT_SPECTRUM_TYPE = "gamma"
+
+# spectrum types: the emission types of radionuclide-data, the names used by
+# the former icrp107-database package, and "b-spectra" (continuous beta spectrum)
+emission_types = {
+    "gamma": "gamma",
+    "X": "X",
+    "annihilation": "annihilation",
+    "beta-": "beta-",
+    "e-": "beta-",
+    "betaD": "beta-",  # ICRP 107 delayed fission betas (type "DB")
+    "beta+": "beta+",
+    "e+": "beta+",
+    "ce": "ce",
+    "IE": "ce",
+    "auger": "auger",
+    "alpha": "alpha",
+    "alpha recoil": "alpha_recoil",
+    "alpha_recoil": "alpha_recoil",
+    "fission": "fission_fragment",
+    "fission_fragment": "fission_fragment",
+    "neutron": "neutron",
+}
+icrp107_emissions = list(emission_types) + ["b-spectra"]
+
+
+def _check_database(database):
+    """database: a name or a list of names (tried in order). There is no
+    default: None is an error."""
+    if (
+        isinstance(database, str)
+        and database.lower() == "radar"
+        or (
+            not isinstance(database, str)
+            and database is not None
+            and "radar" in database
+        )
+    ):
+        fatal(
+            'The database "radar" was removed. Beta- spectra: use "ensdf" or '
+            '"icrp107" (the RADAR file had 20 bins only). Gamma lines: "ddep" '
+            "(the former radar gammas were DDEP values). LNHB beta+ tables: "
+            "get_lnhb_beta_plus_spectrum(rad_name)."
+        )
+    if database is None:
+        fatal(
+            "No database given for the radionuclide spectrum: set database to "
+            f"one of {ALL_DATABASES} or a list of them. The yields differ by "
+            'several %. "ensdf" is the data of the radioactive decay of Geant4 '
+            '(as an ion source), "icrp107" the data of the ICRP dose '
+            'coefficients, "ddep" the metrology tables (LNHB). For example '
+            'database="ensdf", or ["ensdf", "icrp107"] (ICRP 107 when ENSDF has '
+            "no absolute intensities)."
+        )
+    dbs = [database] if isinstance(database, str) else list(database)
+    dbs = [db.lower() for db in dbs]
+    for db in dbs:
+        if db not in ALL_DATABASES:
+            fatal(f"Unknown database '{db}', must be one of {ALL_DATABASES}")
+    return dbs[0] if len(dbs) == 1 else dbs
 
 
 def get_spectrum(
-    rad_name: str, spectrum_type=DEFAULT_SPECTRUM_TYPE, database=DEFAULT_DATABASE
+    rad_name: str, spectrum_type=DEFAULT_SPECTRUM_TYPE, database=None
 ) -> Box:
     """
     Retrieve the spectrum of a given radionuclide from the specified database.
@@ -51,43 +106,121 @@ def get_spectrum(
     Parameters
     ----------
     rad_name : str
-        The name of the radionuclide in Gate format (e.g. "Tc99m", "Lu177").
+        The name of the radionuclide, e.g. "Tc99m", "Lu177", "Lu-177", "Ir192m2".
 
     spectrum_type : str, optional
-        The type of spectrum to retrieve. Default is "gamma". Must be one of
-        "gamma", "beta+", "beta-", or "e+". icrp107 allows also one of
-        "alpha", "X", "neutron", "auger", "IE", "alpha recoil", "annihilation", "fission", "betaD", "b-spectra".
-        In the case of beta spectras, make use of the
-        :py:func:`set_source_energy_spectrum` function instead.
+        The type of spectrum to retrieve. Default is "gamma".
+        Discrete lines: "gamma", "X", "annihilation", "beta-" (e-), "beta+" (e+),
+        "ce" (IE), "auger", "alpha", "alpha recoil", "fission", "neutron",
+        "betaD" (ICRP 107 only). For "beta-" and "beta+", the lines are the mean
+        energies of the beta branches.
+        Continuous spectrum: "b-spectra", returned as a histogram (see Returns).
+        To set a source, use :py:func:`set_source_energy_spectrum` instead.
 
-    database : str, optional
-        The database to retrieve the spectrum from. Default is "icrp107".
-        If not "icrp107", we use radar data for gammas and beta-, and LNHB data for beta+.
+    database : str or list of str
+        The database to retrieve the spectrum from. Required: there is no
+        default (the yields differ by several % between the databases).
+        - "icrp107": ICRP 107 (2008), all types, 1252 radionuclides.
+        - "ensdf": ENSDF (IAEA), all types, about 1700 radionuclides.
+        - "ddep": DDEP (LNHB), photon and alpha lines, about 230 radionuclides.
+        A list, e.g. ["ddep", "ensdf", "icrp107"], uses the first database that
+        has the radionuclide and the type.
 
     Returns
     -------
     Box
-        A Box object containing the spectrum data.
+        Lines: "energies" (in Geant4 units), "weights" (per decay),
+        "half_life" (in Geant4 units) and "database" (the one used).
+        "b-spectra": "energy_bin_edges" (n+1), "weights" (n, mean dN/dE in each
+        bin, per decay and per MeV), "yields" (n, betas per decay in each bin),
+        "energies" (n, bin centers), "half_life" and "database".
 
     Raises
     ------
     fatal
-        If the specified database does not contain the requested spectrum type.
+        If the radionuclide or the type is not in the database.
     """
-    if database == "icrp107":
-        return __get_icrp107_spectrum(rad_name, spectrum_type)
+    if spectrum_type == "b-spectra":
+        try:
+            return __get_beta_histogram(rad_name, None, _check_database(database))
+        except (rd.NotInDatabase, ValueError) as e:
+            fatal(f"get_spectrum: {e}")
+    database = _check_database(database)
+    try:
+        if spectrum_type not in emission_types:
+            fatal(
+                f"Unknown spectrum type '{spectrum_type}', must be one of "
+                f"{icrp107_emissions}"
+            )
+        kind = emission_types[spectrum_type]
+        t = rd.lines(rad_name, kind, database, columns=True)
+        energies, weights = __select_lines(t, spectrum_type)
+        return Box(
+            {
+                "energies": energies * g4_units.keV,
+                "weights": weights,
+                "half_life": rd.half_life(rad_name, t["database"]) * g4_units.s,
+                "database": t["database"],
+            }
+        )
+    except (rd.NotInDatabase, ValueError) as e:
+        fatal(f"get_spectrum: {e}")
+
+
+def __select_lines(t, spectrum_type):
+    """The lines with an intensity. ICRP 107 gives the delayed fission betas in
+    the beta- table (type "DB"): "betaD" selects them, "beta-" the others."""
+    # with columns=True, t["energy_keV"], t["intensity"] and t["type"] are the
+    # columns of the table (all the lines)
+    n = len(t["energy_keV"])
+    types = t["type"] if isinstance(t.get("type"), list) else [None] * n
+    icrp_beta = t["database"] == "icrp107" and spectrum_type in ("beta-", "e-", "betaD")
+    lines = []
+    for e, i, ty in zip(t["energy_keV"], t["intensity"], types):
+        if e is None or i is None:
+            continue
+        if icrp_beta and (ty == "DB") != (spectrum_type == "betaD"):
+            continue
+        lines.append((e, i))
+    energies = np.array([e for e, _ in lines], dtype=float)
+    weights = np.array([i for _, i in lines], dtype=float)
+    return energies, weights
+
+
+def __get_beta_histogram(rad_name, kind, database):
+    """Continuous beta spectrum as a histogram. kind: "beta-", "beta+" or None
+    (the first of beta-, beta+). ICRP 107 gives one spectrum for the nuclides
+    with both beta- and beta+ (Cu64): it is used when kind is not found."""
+    kinds = [kind] if kind else ["beta-", "beta+"]
+    errors = []
+    for k in kinds + ["beta"]:
+        try:
+            h = rd.spectrum_histogram(rad_name, k, database)
+            break
+        except rd.NotInDatabase as e:
+            errors.append(str(e))
     else:
-        if spectrum_type == "beta+" or spectrum_type == "e+":
-            return __read_beta_plus_spectra(rad_name)
-        elif spectrum_type == "beta-" or spectrum_type == "e-":
-            return __get_rad_beta_spectrum(rad_name)
-        elif spectrum_type == "gamma":
-            return __get_rad_gamma_spectrum(rad_name)
-        else:  # FIXME use icrp107 for missing spectrum types
-            fatal(f"databse {database} doesn't contain spectrum type {spectrum_type}")
+        raise rd.NotInDatabase(f"no beta spectrum ({'; '.join(errors)})")
+    if h["type"] == "beta" and kind:
+        warning(
+            f"{rad_name}: {h['database']} gives one spectrum for beta- and beta+ "
+            f"together, it is used for {kind}"
+        )
+    edges = h["edges_keV"]
+    return Box(
+        {
+            "energy_bin_edges": edges * g4_units.keV,
+            "energies": 0.5 * (edges[1:] + edges[:-1]) * g4_units.keV,
+            # the source multiplies the weights by the bin widths: a density
+            "weights": h["weights"] / (np.diff(edges) / 1000),
+            "yields": h["weights"],
+            "half_life": rd.half_life(rad_name, h["database"]) * g4_units.s,
+            "database": h["database"],
+        }
+    )
 
 
-def set_source_energy_spectrum(source, rad: str, database=DEFAULT_DATABASE) -> None:
+def set_source_energy_spectrum(source, rad: str, database=None) -> None:
     """
     Set the energy spectrum of a source.
 
@@ -97,27 +230,31 @@ def set_source_energy_spectrum(source, rad: str, database=DEFAULT_DATABASE) -> N
         The source to set the energy spectrum for
     rad : str
         The name of the radionuclide to use
-    database : str, optional
-        The database to use. The default is "icrp107".
+    database : str or list of str
+        The database to use (see :py:func:`get_spectrum`). Required: there is no
+        default.
 
     Notes
     -----
     The source particle must be set before calling this function.
-    If the source particle is "beta-/e-" or "beta+/e+", the function will use the
-    "b-spectra" spectrum from the database data.
-    Otherwise, the function will use the discrete spectrum for the given particle.
+    If the source particle is "beta-/e-" or "beta+/e+", the function uses the
+    continuous beta spectrum of the database (a histogram: the weights are the
+    mean dN/dE of each energy bin, per MeV; the source multiplies them by the bin
+    widths, and scales its activity by the integral, the betas per decay).
+    With lines, the source scales its activity by the sum of the weights.
+    Otherwise, the function uses the discrete lines for the given particle.
 
     """
-    if (
-        source.particle == "beta-"
-        or source.particle == "e-"
-        or source.particle == "beta+"
-        or source.particle == "e+"
-    ):
-        rad_spectrum = get_spectrum(rad, "b-spectra", database)
+    if source.particle in ("beta-", "e-", "beta+", "e+"):
+        database = _check_database(database)
+        kind = "beta-" if source.particle in ("beta-", "e-") else "beta+"
+        try:
+            rad_spectrum = __get_beta_histogram(rad, kind, database)
+        except (rd.NotInDatabase, ValueError) as e:
+            fatal(f"set_source_energy_spectrum: {rad} {kind}: {e}")
         source.energy.type = "spectrum_histogram"
-        source.energy.spectrum_weights = rad_spectrum.weights[:-1]
-        source.energy.spectrum_energy_bin_edges = rad_spectrum.energies
+        source.energy.spectrum_weights = rad_spectrum.weights
+        source.energy.spectrum_energy_bin_edges = rad_spectrum.energy_bin_edges
     else:
         rad_spectrum = get_spectrum(rad, source.particle, database)
         source.energy.type = "spectrum_discrete"
@@ -125,76 +262,15 @@ def set_source_energy_spectrum(source, rad: str, database=DEFAULT_DATABASE) -> N
         source.energy.spectrum_energies = rad_spectrum.energies
 
 
-def __gate_radname_to_icrp107(rad_name: str) -> str:
+def get_lnhb_beta_plus_spectrum(rad_name):
     """
-    Convert a radionuclide name from GATE to ICRP 107 format.
-
-    GATE format is for example "F18" and ICRP 107 format is "F-18"
-
-    Parameters
-    ----------
-    rad_name : str
-        radionuclide name in GATE format
-
-    Returns
-    -------
-    str
-        radionuclide name in ICRP 107 format
-    """
-    excited = rad_name[-1] == "m"  # Handle Tc-99m
-    at_num = re.findall(r"\d+", rad_name)[0]  # Extract atomic number
-    name = rad_name[:-1] if excited else rad_name  # Remove final m
-    elem = name.replace(at_num, "").replace("-", "")  # Find element code
-    elem = elem[0].upper() + elem[1:]  # Fix
-    return f'{elem}-{at_num}{"m" if excited else ""}'
-
-
-icrp107_time_units = {
-    "ms": g4_units.millisecond,
-    "s": g4_units.second,
-    "m": g4_units.minute,
-    "h": g4_units.hour,
-    "d": g4_units.day,
-    "y": g4_units.year,
-}
-
-
-def __convert_icrp107_time_unit(icrp_time_unit: str) -> float:
-    """
-    Convert an ICRP 107 time unit to its corresponding value in GATE units.
-
-    Parameters
-    ----------
-    icrp_time_unit : str
-        The time unit from ICRP 107. Valid options are "ms" (milliseconds),
-        "s" (seconds), "m" (minutes), "h" (hours), "d" (days), and "y" (years).
-
-    Returns
-    -------
-    float
-        The equivalent time value in GATE units.
-
-    Raises
-    ------
-    Exception
-        If the provided time unit is not recognized.
-    """
-    if icrp_time_unit in icrp107_time_units:
-        return icrp107_time_units[icrp_time_unit]
-    else:
-        fatal(f"unit {icrp_time_unit} not recognized")
-
-
-def __read_beta_plus_spectra(rad_name):
-    """
-    read the file downloaded from LNHB
-    there are 15 lines-long header to skip
-    first column is E(keV)
-    second column is dNtot/dE b+
-    WARNING : bins width is not uniform (need to scale for density)
+    The beta+ spectrum of one of all_beta_plus_radionuclides (used by
+    source.energy.type = "F18", etc.): BetaShape 2.2 (X. Mougeot, LNHB, 2021),
+    files opengate/sources/beta_plus_spectra/<rad>/beta+_<rad>_tot.bs.
+    Return an array (n, 2): energy (keV), dNtot/dE (beta+ per decay per keV).
+    The energy grid is not uniform.
     """
     if rad_name not in all_beta_plus_radionuclides:
-        # FIXME use icrp107 for missing isotopes
         fatal(f"rad_name {rad_name} not in {all_beta_plus_radionuclides}")
 
     filename = (
@@ -219,7 +295,7 @@ def compute_bins_density(bins):
 def get_rad_yield(rad_name):
     if rad_name not in all_beta_plus_radionuclides:
         return 1.0
-    data = __read_beta_plus_spectra(rad_name)
+    data = get_lnhb_beta_plus_spectrum(rad_name)
     ene = data[:, 0] / 1000  # convert from KeV to MeV
     proba = data[:, 1]
     _, total = compute_cdf_and_total_yield(proba, ene)
@@ -238,88 +314,6 @@ def compute_cdf_and_total_yield(data, bins):
     total = p.sum()
     cdf = np.cumsum(p) / total
     return cdf, total
-
-
-def __get_icrp107_spectrum(rad_name: str, spectrum_type=DEFAULT_SPECTRUM_TYPE) -> Box:
-    """
-    Get the spectrum of a given radionuclide according to ICRP107 recommendations.
-
-    Parameters
-    ----------
-    rad_name : str
-        The name of the radionuclide in Gate format, e.g. "Tc99m", "Lu177"
-
-    spectrum_type : str
-        The type of spectrum to retrieve. Must be one of "gamma", "beta-", "beta+", "alpha", "X", "neutron", "auger", "IE", "alpha recoil", "annihilation", "fission", "betaD", "b-spectra"
-
-    Returns
-    -------
-    Box
-        A Box with two keys: "energies" and "weights". The first contains the energy of each emission, the second contains the weight of each emission (summing to 1).
-
-    Raises
-    ------
-    fatal
-        If the radionuclide or spectrum type is not valid.
-    """
-    rad = __gate_radname_to_icrp107(rad_name)
-    icrp107_data = icrp107_database.get_icrp107_spectrum(rad, spectrum_type)
-
-    # convert to Box with unit
-    gate_data = {}
-    gate_data["energies"] = np.array(
-        [v * g4_units.MeV for v in icrp107_data["energies"]]
-    )
-    gate_data["weights"] = np.array([v for v in icrp107_data["weights"]])
-    gate_data["half_life"] = icrp107_data["half_life"] * __convert_icrp107_time_unit(
-        icrp107_data["time_unit"]
-    )
-    return Box(gate_data)
-
-
-def __get_rad_gamma_spectrum(rad):
-    path = gate_source_path.parent / "data" / "rad_gamma_spectrum.json"
-    with open(path, "r") as f:
-        data = json.load(f)
-
-    # consider lower case
-    data = {key.lower(): value for key, value in data.items()}
-    rad = rad.lower()
-
-    if rad not in data:
-        # FIXME use icrp107 for missing isotopes
-        fatal(f"get_rad_gamma_spectrum: {path} does not contain data for ion {rad}")
-
-    # select data for specific ion
-    data = Box(data[rad])
-
-    data.energies = np.array(data.energies) * g4_units.MeV
-    data.weights = np.array(data.weights)
-
-    return data
-
-
-def __get_rad_beta_spectrum(rad: str):
-    path = gate_source_path.parent / "data" / "rad_beta_spectrum.json"
-    with open(path, "r") as f:
-        data = json.load(f)
-
-    if rad not in data:
-        # FIXME use icrp107 for missing isotopes
-        fatal(f"get_rad_beta_spectrum: {path} does not contain data for ion {rad}")
-
-    # select data for specific ion
-    data = Box(data[rad])
-
-    bin_edges = data.energy_bin_edges
-    n = len(bin_edges) - 1
-    energies = [(bin_edges[i] + bin_edges[i + 1]) / 2 for i in range(n)]
-
-    data.energy_bin_edges = np.array(data.energy_bin_edges) * g4_units.MeV
-    data.weights = np.array(data.weights)
-    data.energies = np.array(energies)
-
-    return data
 
 
 def _setter_hook_generic_source_particle(self, particle):

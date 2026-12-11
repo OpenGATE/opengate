@@ -8,6 +8,7 @@
 #ifndef GateDigitizerAdderActor_h
 #define GateDigitizerAdderActor_h
 
+#include "GateDigiAttributePolicies.h"
 #include "GateVDigitizerWithOutputActor.h"
 #include <G4Cache.hh>
 #include <cstdint> // Required for uint64_t
@@ -31,6 +32,10 @@ namespace py = pybind11;
  *
  * Warning: digi will also be grouped according to their weights (for VRT
  * methods)
+ *
+ * Option group_by_attribute: digi are also grouped by the value of this int
+ * attribute (e.g. the SplitCopyIDAttribute: the copies of a splitting are
+ * processed as separate histories)
  *
  * Warning: digi are gathered per Event, not per time.
  *
@@ -70,12 +75,16 @@ protected:
   struct DigiKey {
     uint64_t volumeID;
     uint64_t weightBits;
+    int group;
 
     bool operator<(const DigiKey &other) const {
       if (volumeID != other.volumeID) {
         return volumeID < other.volumeID;
       }
-      return weightBits < other.weightBits;
+      if (weightBits != other.weightBits) {
+        return weightBits < other.weightBits;
+      }
+      return group < other.group;
     }
   };
 
@@ -84,12 +93,16 @@ protected:
   bool fTimeDifferenceFlag;
   bool fNumberOfHitsFlag;
   bool fWeightsAreUsedFlag;
+  std::string fGroupByAttributeName;
 
   GateVDigiAttribute *fOutputEdepAttribute{};
   GateVDigiAttribute *fOutputPosAttribute{};
   GateVDigiAttribute *fOutputGlobalTimeAttribute{};
   GateVDigiAttribute *fOutputTimeDifferenceAttribute{};
   GateVDigiAttribute *fOutputNumberOfHitsAttribute{};
+
+  // attributes with a user-defined policy (see attribute_policies)
+  GateDigiAttributePolicies fAttributePolicies;
 
   void DigitInitialize(
       const std::vector<std::string> &attributes_not_in_filler) override;
@@ -106,6 +119,7 @@ protected:
     GateUniqueVolumeID::Pointer *volID;
     double *time;
     double *weight;
+    int *group;
     int64_t *track_info_id;
 
     ~threadLocalT();

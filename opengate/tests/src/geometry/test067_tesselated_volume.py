@@ -115,7 +115,7 @@ def create_simulation():
 
     # Actors
     # Statistics Actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.output_filename = "Statistics.txt"
     stats.track_types_flag = True
 
@@ -185,7 +185,7 @@ if __name__ == "__main__":
     print("Running GATE simulation")
     sim.run()
 
-    stats_actor = sim.actor_manager.get_actor("Stats")
+    stats_actor = sim.actor_manager.get_actor("stats")
     print(stats_actor)
 
     print("Simulation finished")

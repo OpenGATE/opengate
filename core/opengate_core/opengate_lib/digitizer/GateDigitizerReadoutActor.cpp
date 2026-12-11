@@ -52,13 +52,14 @@ void GateDigitizerReadoutActor::BeginOfRunAction(const G4Run *run) {
 }
 
 void GateDigitizerReadoutActor::EndOfEventAction(const G4Event * /*unused*/) {
-  // get thread local data
-  auto &l = fThreadLocalData.Get();
   auto &lr = fThreadLocalVDigitizerData.Get();
-  auto &lro = fThreadLocalReadoutData.Get();
   // loop on all digi to group per volume ID
   auto &iter = lr.fInputIter;
-  iter.GoToBegin();
+  // no digi in this event: nothing to do
+  if (!iter.GoToBegin())
+    return;
+  auto &l = fThreadLocalData.Get();
+  auto &lro = fThreadLocalReadoutData.Get();
   while (!iter.IsAtEnd()) {
     AddDigiPerVolume();
     iter++;
@@ -94,6 +95,11 @@ void GateDigitizerReadoutActor::EndOfEventAction(const G4Event * /*unused*/) {
       fOutputEdepAttribute->FillDValue(digi->fFinalEdep);
       fOutputPosAttribute->Fill3Value(digi->fFinalPosition);
       fOutputGlobalTimeAttribute->FillDValue(digi->fFinalTime);
+      if (fTimeDifferenceFlag)
+        fOutputTimeDifferenceAttribute->FillDValue(digi->fDifferenceTime);
+      if (fNumberOfHitsFlag)
+        fOutputNumberOfHitsAttribute->FillDValue(digi->fNumberOfHits);
+      fAttributePolicies.Fill(digi->fAttributeTracker);
       lr.fDigiAttributeFiller->Fill(digi->fFinalIndex);
     }
   }
@@ -103,9 +109,11 @@ void GateDigitizerReadoutActor::EndOfEventAction(const G4Event * /*unused*/) {
 }
 
 void GateDigitizerReadoutActor::EndOfSimulationWorkerAction(
-    const G4Run * /*lastRun*/) {
+    const G4Run *lastRun) {
   auto &lr = fThreadLocalReadoutData.Get();
-  G4AutoLock mutex(&SetIgnoredHitsMutex);
-  fIgnoredHitsCount += lr.fIgnoredHitsCount;
-  fOutputDigiCollection->Write();
+  {
+    G4AutoLock mutex(&SetIgnoredHitsMutex);
+    fIgnoredHitsCount += lr.fIgnoredHitsCount;
+  }
+  GateVDigitizerWithOutputActor::EndOfSimulationWorkerAction(lastRun);
 }

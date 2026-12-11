@@ -114,7 +114,7 @@ if __name__ == "__main__":
     tps.plan_path = ref_path / "TreatmentPlan4Gate-gate_test59tps_v.txt"
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # create output dir, if it doesn't exist

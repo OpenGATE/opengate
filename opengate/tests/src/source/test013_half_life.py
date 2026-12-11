@@ -75,7 +75,7 @@ if __name__ == "__main__":
     beta_src.activity = activity * total_yield
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # phsp

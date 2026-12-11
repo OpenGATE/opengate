@@ -7,6 +7,7 @@
 
 #include "GateDigiCollection.h"
 #include "../GateHelpers.h"
+#include "../GateVActor.h"
 #include "GateDigiAttributeManager.h"
 #include "GateDigiCollectionIterator.h"
 #include "GateDigiCollectionsRootManager.h"
@@ -117,8 +118,14 @@ void GateDigiCollection::FillToRoot() {
    * maybe not very efficient to loop that way (row then column)
    * but I don't manage to do elsewhere
    */
+  const auto n = GetSize();
+  // most events have no digi: the attributes are already empty
+  if (n == 0) {
+    SetBeginOfEventIndex(0);
+    return;
+  }
   auto *am = GateDigiCollectionsRootManager::GetInstance();
-  for (size_t i = 0; i < GetSize(); i++) {
+  for (size_t i = 0; i < n; i++) {
     for (auto *att : fDigiAttributes) {
       att->FillToRoot(i);
     }
@@ -196,12 +203,16 @@ void GateDigiCollection::InitDigiAttributesFromCopy(
 }
 
 void GateDigiCollection::FillHits(G4Step *step) {
+  // a hit is created: the digitizer event actions of this event (and of the
+  // next one) must be called (see GateEventAction)
+  GateVActor::HitInEventFlag() = true;
   for (auto *att : fDigiAttributes) {
     att->ProcessHits(step);
   }
 }
 
 void GateDigiCollection::FillDigiWithEmptyValue() {
+  GateVActor::HitInEventFlag() = true;
   for (auto *att : fDigiAttributes) {
     att->FillDigiWithEmptyValue();
   }

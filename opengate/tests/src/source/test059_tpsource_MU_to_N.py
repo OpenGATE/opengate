@@ -105,7 +105,7 @@ if __name__ == "__main__":
     tps.beam_nr = 1
     tps.particle = "proton"
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
 
     # create output dir, if it doesn't exist
     output_path.mkdir(parents=True, exist_ok=True)

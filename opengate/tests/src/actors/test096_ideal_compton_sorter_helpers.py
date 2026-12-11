@@ -82,7 +82,7 @@ def create_and_run_cc_simulation():
     Abs.translation = [0, 0, 2.5 * cm]
 
     # stats
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.output_filename = "stats.txt"
 
     # PhaseSpace Actor

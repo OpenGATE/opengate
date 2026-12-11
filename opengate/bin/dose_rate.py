@@ -40,17 +40,46 @@ CONTEXT_SETTINGS = dict(help_option_names=["-h", "--help"])
     help="Radionuclide name (e.g. Lu177, Y90, Ac225) or ion 'Z A' (e.g. '89 225') (overrides JSON).",
 )
 @click.option(
+    "--database",
+    default=None,
+    type=str,
+    help="Decay data: ensdf, icrp107 or ddep, or a comma-separated list tried in "
+    "order (default: from JSON or 'ensdf,icrp107').",
+)
+@click.option(
+    "--min-line-energy",
+    default=None,
+    type=float,
+    help="In the e-, gamma, gamma_tle and vrt modes, skip the electron and photon "
+    "lines below this energy, in keV (default: from JSON or 1). A larger value "
+    "loses their energy.",
+)
+@click.option(
     "--e-factor",
     default=None,
     type=float,
     help="In vrt mode, factor by which electron activity is reduced (default: from JSON or 10.0).",
 )
 @click.option(
+    "--bremsstrahlung/--no-bremsstrahlung",
+    default=None,
+    help="In e- and vrt modes, create the bremsstrahlung photons of the electrons and score them "
+    "with TLE (default: from JSON or on). Off: their energy is deposited along the electron tracks.",
+)
+@click.option(
+    "--voxel-navigation",
+    type=click.Choice(["auto", "nested", "regular"], case_sensitive=False),
+    default=None,
+    help="Navigation in the CT voxels (default: from JSON or 'auto'). auto: 'regular' "
+    "for the photons scored with TLE (gamma_tle, and the gamma part of vrt), "
+    "'nested' in the other modes.",
+)
+@click.option(
     "--threads",
     "-t",
     default=None,
     type=int,
-    help="Number of threads (default: from JSON or 4, 1 on Windows).",
+    help="Number of threads (default: from JSON or 4).",
 )
 @click.option(
     "--output_folder",
@@ -78,7 +107,11 @@ def go(
     mode,
     activity,
     radionuclide,
+    database,
+    min_line_energy,
     e_factor,
+    bremsstrahlung,
+    voxel_navigation,
     threads,
     output_folder,
     visu,
@@ -132,13 +165,20 @@ def go(
     if radionuclide is not None:
         param.radionuclide = radionuclide
 
+    if database is not None:
+        dbs = [d.strip() for d in database.split(",") if d.strip()]
+        param.database = dbs[0] if len(dbs) == 1 else dbs
+
+    if min_line_energy is not None:
+        param.min_line_energy_keV = min_line_energy
+
     if activity is not None:
         param.activity_bq = activity
     elif not hasattr(param, "activity_bq") or param.activity_bq is None:
         param.activity_bq = 1e6
     param.activity_bq = int(float(param.activity_bq))
 
-    default_threads = 1 if sys.platform.startswith("win") else 4
+    default_threads = 4
     if threads is not None:
         param.number_of_threads = threads
     elif not hasattr(param, "number_of_threads") or param.number_of_threads is None:
@@ -158,6 +198,16 @@ def go(
     else:
         param.e_factor = 10.0
     e_factor = float(param.e_factor)
+
+    if bremsstrahlung is not None:
+        param.bremsstrahlung = bremsstrahlung
+    elif "bremsstrahlung" not in param or param.bremsstrahlung is None:
+        param.bremsstrahlung = True
+
+    if voxel_navigation is not None:
+        param.voxel_navigation = voxel_navigation
+    elif "voxel_navigation" not in param or param.voxel_navigation is None:
+        param.voxel_navigation = "auto"
 
     if not hasattr(param, "verbose"):
         param.verbose = True
@@ -216,6 +266,9 @@ def go(
         print(f"Target activity (gamma): {param.activity_bq:.2e} Bq")
         act_e = int(float(param.activity_bq) / e_factor)
         print(f"Electron activity (e_factor={e_factor}): {act_e:.2e} Bq")
+        print(
+            f"Bremsstrahlung of the electrons: {'on' if param.bremsstrahlung else 'off'}"
+        )
         print(f"Output directory: {out_dir}")
 
         out_e = out_dir / "e"
@@ -231,7 +284,7 @@ def go(
         param_e.output_folder = str(out_e)
         sim_e = create_simulation(param_e)
         sim_e.run(start_new_process=True)
-        stats_e = sim_e.get_actor("Stats")
+        stats_e = sim_e.get_actor("stats")
         if stats_e:
             print(stats_e)
 
@@ -243,7 +296,7 @@ def go(
         param_gamma.output_folder = str(out_gamma)
         sim_gamma = create_simulation(param_gamma)
         sim_gamma.run(start_new_process=True)
-        stats_gamma = sim_gamma.get_actor("Stats")
+        stats_gamma = sim_gamma.get_actor("stats")
         if stats_gamma:
             print(stats_gamma)
 
@@ -274,7 +327,7 @@ def go(
         sim = create_simulation(param)
         sim.run(start_new_process=True)
 
-        stats = sim.get_actor("Stats")
+        stats = sim.get_actor("stats")
         if stats:
             print(stats)
         print(f"\nDone. Results saved in: {out_dir}")

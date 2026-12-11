@@ -122,7 +122,7 @@ if __name__ == "__main__":
     # FIXME : do another test with accolinearity_flag set to True
 
     # actors
-    stats_actor = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats_actor = sim.add_actor("SimulationStatisticsActor", "stats")
 
     # store phsp
     phsp_actor = sim.add_actor("PhaseSpaceActor", "phsp")

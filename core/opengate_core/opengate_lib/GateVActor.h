@@ -41,6 +41,10 @@ public:
   // Every step in this volume will trigger a SteppingAction
   void RegisterSD(G4LogicalVolume *lv);
 
+  // Set the SD of from_lv on to_lv: one SD shared by all the LVs with the
+  // same actors (fewer SDs to call at each event).
+  static void ShareSD(G4LogicalVolume *from_lv, G4LogicalVolume *to_lv);
+
   bool HasAction(const std::string &);
 
   bool IsSensitiveDetector();
@@ -147,6 +151,14 @@ public:
 
   bool IsStepExitingAttachedVolume(const G4Step *step) const;
 
+  // Entering/exiting the attached volume for the current step. Only computed
+  // when fTrackAttachedVolumeCrossing is true (set by the actors that need
+  // it), for every step in the volume, before the filter.
+  bool IsCurrentStepEnteringAttachedVolume() const;
+  bool IsCurrentStepExitingAttachedVolume() const;
+  void UpdateAttachedVolumeCrossing(const G4Step *step) const;
+  bool fTrackAttachedVolumeCrossing = false;
+
   inline static std::string fOutputNameRoot = "root_output";
 
   struct ActorOutputInfo {
@@ -161,26 +173,57 @@ public:
 
   std::map<std::string, ActorOutputInfo_t> fActorOutputInfos;
 
-  struct threadLocalT {
-    std::vector<std::pair<const G4VPhysicalVolume *, const G4VPhysicalVolume *>>
-        attachedToVolumeExitPairs;
+  struct threadLocalAttachedT {
+    // physical volumes of the attached volume(s), used to detect exiting steps
+    std::vector<const G4VPhysicalVolume *> attachedPhysicalVolumes;
+    // true if the actor is attached to a world (exiting = world boundary)
+    bool attachedToWorld = false;
+    // the current track (event and track IDs) and if it is inside the
+    // attached volume (its last step in the volume did not exit it)
+    G4int eventID = -1;
+    G4int trackID = -1;
+    bool insideAttachedVolume = false;
+    // the current step enters / exits the attached volume
+    bool entering = false;
+    bool exiting = false;
   };
 
   void SetSourceManager(GateSourceManager *s);
 
   void SetMotherAttachedToVolumeName(const std::string &attachedToVolumeName);
-  void ClearAttachedVolumeExitPairs();
-  void AddAttachedVolumeExitPair(G4VPhysicalVolume *attachedVolume,
-                                 G4VPhysicalVolume *motherVolume);
+  void ClearAttachedPhysicalVolumes();
+  void AddAttachedPhysicalVolume(G4VPhysicalVolume *attachedVolume);
+  void SetAttachedToWorldFlag(bool b);
 
   // List of actions (set to trigger some actions)
   // Can be set either on cpp or py side
   std::set<std::string> fActions;
 
+  // Per-event actions when the event has no digitizer hit. Most events of a
+  // detector simulation never reach the detector, but each digitizer actor
+  // is called at the start and end of every event.
+  enum EventActionsPolicy {
+    // always called (default)
+    kAlwaysCallEventActions,
+    // Begin/EndOfEventAction only process the digi of the current event:
+    // they do nothing when there is no hit, so they may be skipped (default
+    // of GateVDigitizerWithOutputActor)
+    kSkipEventActionsWithoutHit,
+    // keeps digi across events (time sorting, pileup, dead time...): may
+    // output digi in an event without hit, so no actor may be skipped
+    kKeepsDigiAcrossEvents
+  };
+  EventActionsPolicy fEventActionsPolicy = kAlwaysCallEventActions;
+
+  // Per-thread flag: set when a hits collection actor gets a step (a hit may
+  // be created); read and reset by GateEventAction at the start of each
+  // event; set at the start of each run.
+  static bool &HitInEventFlag();
+
   // Name of the mother volume (logical volume)
   std::string fAttachedToVolumeName;
   std::string fAttachedToVolumeMotherName;
-  mutable G4Cache<threadLocalT> fThreadLocalExitPairsData;
+  mutable G4Cache<threadLocalAttachedT> fThreadLocalAttachedData;
 
   // Pointer to the filter
   GateVFilter *fFilter;

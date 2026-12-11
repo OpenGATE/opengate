@@ -126,7 +126,7 @@ def create_spect_simu(
     beam3.activity = activity
 
     # add stat actor
-    sim.add_actor("SimulationStatisticsActor", "Stats")
+    sim.add_actor("SimulationStatisticsActor", "stats")
 
     # hits collection
     hc = sim.add_actor("DigitizerHitsCollectionActor", "Hits")
@@ -196,7 +196,7 @@ def create_spect_simu(
 
 def compare_result(sim, proj, fig_name, sum_tolerance=8, version=""):
     gate.exception.warning("Compare acceptance angle skipped particles")
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
 
     beam1 = sim.source_manager.get_source("beam1")
     beam2 = sim.source_manager.get_source("beam2")

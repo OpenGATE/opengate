@@ -39,7 +39,7 @@ if __name__ == "__main__":
     source.particle = "gamma"
     source.energy.mono = 140 * gate.g4_units.keV
     source.activity = 2000 * gate.g4_units.Bq
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.output_filename = "stats.txt"
 
     controller = sim.run(

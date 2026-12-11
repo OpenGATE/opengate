@@ -100,7 +100,7 @@ if __name__ == "__main__":
     source.activity = 5 * Bq
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
 
     # function to run after init
 

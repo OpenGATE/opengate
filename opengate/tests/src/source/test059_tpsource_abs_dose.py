@@ -127,7 +127,7 @@ if __name__ == "__main__":
     ntot = beam_data_dict["msw_beam"]
 
     # add stat actor
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
 
     # create output dir, if it doesn't exist
     output_path.mkdir(parents=True, exist_ok=True)

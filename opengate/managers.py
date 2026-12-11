@@ -26,6 +26,7 @@ from .engines import SimulationEngine
 from .exception import (
     GateDeprecationError,
     GateImplementationError,
+    GateUserError,
     fatal,
     warning,
 )
@@ -57,6 +58,7 @@ from .sources.base import DebugSource
 from .sources.beamsources import IonPencilBeamSource, TreatmentPlanPBSource
 from .sources.gansources import GANPairsSource, GANSource
 from .sources.generic import GenericSource, SourceBase
+from .sources.fasty90 import FastY90Source
 from .sources.lastvertexsources import LastVertexSource
 from .sources.phidsources import PhotonFromIonDecaySource
 from .sources.windowturbosource import WindowTurboSource
@@ -74,6 +76,7 @@ from .voxelize import voxelize_geometry
 
 source_types = {
     "GenericSource": GenericSource,
+    "FastY90Source": FastY90Source,
     "DebugSource": DebugSource,
     "LastVertexSource": LastVertexSource,
     "PhaseSpaceSource": PhaseSpaceSource,
@@ -98,6 +101,8 @@ from .actors.biasingactors import (
     GenericBiasingActorBase,
     LastVertexInteractionSplittingActor,
     ScatterSplittingFreeFlightActor,
+    VolumeEntrySplittingActor,
+    VolumeExitCloningActor,
 )
 from .actors.digitizers import (
     CoincidenceSorterActor,
@@ -112,6 +117,7 @@ from .actors.digitizers import (
     DigitizerPileupActor,
     DigitizerProjectionActor,
     DigitizerReadoutActor,
+    DigitizerChargeInductionActor,
     DigitizerSpatialBlurringActor,
     PhaseSpaceActor,
 )
@@ -204,6 +210,7 @@ actor_types = {
     "DigitizerBlurringActor": DigitizerBlurringActor,
     "DigitizerSpatialBlurringActor": DigitizerSpatialBlurringActor,
     "DigitizerReadoutActor": DigitizerReadoutActor,
+    "DigitizerChargeInductionActor": DigitizerChargeInductionActor,
     "DigitizerEfficiencyActor": DigitizerEfficiencyActor,
     "DigitizerProjectionActor": DigitizerProjectionActor,
     "DigitizerEnergyWindowsActor": DigitizerEnergyWindowsActor,
@@ -218,6 +225,8 @@ actor_types = {
     "GammaFreeFlightActor": GammaFreeFlightActor,
     "ScatterSplittingFreeFlightActor": ScatterSplittingFreeFlightActor,
     "LastVertexInteractionSplittingActor": LastVertexInteractionSplittingActor,
+    "VolumeEntrySplittingActor": VolumeEntrySplittingActor,
+    "VolumeExitCloningActor": VolumeExitCloningActor,
 }
 
 
@@ -706,6 +715,15 @@ DEFAULT_SURFACE_PROPERTIES_FILE = (
 )
 
 
+# Physics lists that need an optional Geant4 dataset, not downloaded with the
+# other Geant4 data (opengate_download_data -o): (part of the physics list
+# name, environment variable of the dataset, name of the dataset)
+PHYSICS_LISTS_OPTIONAL_G4_DATA = (
+    ("AllHP", "G4PARTICLEHPDATA", "G4TENDL"),
+    ("LEND", "G4LENDDATA", "LEND"),
+)
+
+
 class PhysicsManager(GateObject):
     """
     Everything related to the physics (lists, cuts, etc.) should be here.
@@ -1027,33 +1045,38 @@ class PhysicsManager(GateObject):
         from all biasing actors present in the simulation.
         """
 
-        charged_particles = {"e-", "e+", "proton"}
-        all_particles = charged_particles.union({"gamma"})
+        # WARNING: lists and dicts are used instead of sets to keep a
+        # deterministic order. The order of the processes is the order of
+        # the biased processes in Geant4, which is the order in which they
+        # sample their interaction lengths. With sets, it changes with the
+        # Python hash seed and the simulation is not reproducible.
+        charged_particles = ["e-", "e+", "proton"]
+        all_particles = charged_particles + ["gamma"]
 
-        # create a dictionary with sets as entries (to ensure uniqueness)
-        particles_processes = dict([(p, set()) for p in all_particles])
+        # create a dictionary with ordered dicts as entries (to ensure uniqueness)
+        particles_processes = dict([(p, {}) for p in all_particles])
 
         for actor in self.simulation.actor_manager.actors.values():
             if isinstance(actor, GenericBiasingActorBase):
-                particles = set()
+                particles = {}
                 if "all" in actor.particles:
-                    particles.update(all_particles)
+                    particles.update(dict.fromkeys(all_particles))
                 elif "all_charged" in actor.particles:
-                    particles.update(charged_particles)
+                    particles.update(dict.fromkeys(charged_particles))
                 else:
                     for particle in actor.particles:
                         p_ = translate_particle_name_gate_to_geant4(particle)
                         if p_ in all_particles:
-                            particles.add(p_)
+                            particles[p_] = None
                         else:
                             fatal(
                                 f"Biasing actor {actor.name} wants to apply a bias to particle '{p_}'. "
-                                f"This is not possible. Compatible particles are: {list(all_particles)}. "
+                                f"This is not possible. Compatible particles are: {all_particles}. "
                             )
                 for p in particles:
-                    particles_processes[p].update(actor.processes)
+                    particles_processes[p].update(dict.fromkeys(actor.processes))
 
-        # convert the dictionary entries back from set to list
+        # convert the dictionary entries to list
         return dict(
             [
                 (particle, list(processes))
@@ -1194,10 +1217,27 @@ class PhysicsManager(GateObject):
         if len(self.optical_surfaces) > 0 and self.surface_properties_file is None:
             self.surface_properties_file = DEFAULT_SURFACE_PROPERTIES_FILE
 
+    def check_optional_g4_data(self):
+        """Some physics lists need an optional Geant4 dataset, not downloaded
+        with the other data. Stop with a clear message if it is missing
+        (Geant4 only says, at initialisation, that an environment variable is
+        not set)."""
+        name = str(self.physics_list_name)
+        for part, variable, dataset in PHYSICS_LISTS_OPTIONAL_G4_DATA:
+            if part in name and not os.environ.get(variable):
+                raise GateUserError(
+                    f'The physics list "{name}" needs the optional Geant4 '
+                    f"dataset {dataset}, which is not installed (the "
+                    f"environment variable {variable} is not set).\n"
+                    f"Install the optional Geant4 data once with:\n"
+                    f"    opengate_download_data -o"
+                )
+
     def resolve_and_validate_config(self, context=None):
         # Freeze the Python-side configuration before any SimulationEngine is
         # created. This phase may negotiate requests across managers and
         # actors, but it must not instantiate Geant4 objects yet.
+        self.check_optional_g4_data()
         self.resolve_optical_properties_files()
         # Chemistry actors may request region-based track-structure EM physics on the
         # volumes they are attached to. This must be resolved before the
@@ -1729,6 +1769,10 @@ class VolumeManager(GateObject):
             self.update_volume_tree()
 
     def update_volume_tree(self):
+        # volumes that refer to other volumes (RepeatParametrisedVolume)
+        for v in self.volumes.values():
+            if hasattr(v, "resolve_references"):
+                v.resolve_references()
         for v in self.volumes.values():
             if (
                 v not in self.parallel_world_volumes.values()
@@ -2055,8 +2099,8 @@ class Simulation(GateObject):
             1,
             {
                 "doc": "Number of threads on which the simulation will run. "
-                "Geant4's run manager will run in MT mode if more than 1 thread is requested."
-                "Requires Geant4 do be compiled with Multithread flag TRUE."
+                "Geant4's run manager will run in MT mode if more than 1 thread is requested. "
+                "Requires Geant4 to be compiled with Multithread flag TRUE."
             },
         ),
         "force_multithread_mode": (
@@ -2332,8 +2376,12 @@ class Simulation(GateObject):
 
     def from_dictionary(self, d):
         super().from_dictionary(d)
-        self.volume_manager.from_dictionary(d["volume_manager"])
-        self.physics_manager.from_dictionary(d["physics_manager"])
+        # (no volume or physics manager in a simulation loaded with
+        # actors_only, see from_json_file)
+        if "volume_manager" in d:
+            self.volume_manager.from_dictionary(d["volume_manager"])
+        if "physics_manager" in d:
+            self.physics_manager.from_dictionary(d["physics_manager"])
         if "chemistry_manager" in d:
             self.chemistry_manager.from_dictionary(d["chemistry_manager"])
         self.actor_manager.from_dictionary(d["actor_manager"])
@@ -2401,8 +2449,30 @@ class Simulation(GateObject):
         directory = self.get_root_path(directory, is_file_or_directory="d")
         d = self.to_dictionary()
         d = self._rewrite_input_paths_in_dict(d, directory, path_mode="relative")
+        self._rewrite_output_dir_in_dict(d, directory)
         with open(directory / filename, "w") as f:
             dump_json(d, f)
+
+    def _rewrite_output_dir_in_dict(self, d, directory):
+        """A relative output_dir is resolved relative to simulation_dir, and a
+        relative simulation_dir is resolved relative to the folder of the json
+        file when it is loaded. If the output folder is inside this folder, it
+        is written relative to it, so that it does not change (e.g. output_dir
+        "camp/output" with the json in "camp" is written as "output", not
+        resolved later as "camp/camp/output")."""
+        output_dir = Path(self.output_dir)
+        simulation_dir = Path(self.simulation_dir)
+        if output_dir.is_absolute() or simulation_dir.is_absolute():
+            return
+        current = (simulation_dir / output_dir).resolve()
+        loaded_simulation_dir = (Path(directory) / simulation_dir).resolve()
+        if current == (loaded_simulation_dir / output_dir).resolve():
+            return
+        if current == loaded_simulation_dir or not current.is_relative_to(
+            loaded_simulation_dir
+        ):
+            return
+        d["user_info"]["output_dir"] = current.relative_to(loaded_simulation_dir)
 
     def write_simulation_json(self, directory=None, filename=None):
         """Write the authored simulation configuration under the structural root.
@@ -2583,10 +2653,28 @@ class Simulation(GateObject):
     def from_json_string(self, json_string):
         self.from_dictionary(loads_json(json_string))
 
-    def from_json_file(self, path):
+    def from_json_file(self, path, actors_only=False):
+        """With actors_only, only the actors are created (with the attributes
+        of the simulation, e.g. output_dir): no volumes, physics, sources, so
+        their input files are not read. Enough to merge the outputs of split
+        jobs, much faster, and still possible when the input files are not
+        found (e.g. a campaign moved to another computer)."""
         path = Path(path).resolve()
         with open(path, "r") as f:
             d = load_json(f)
+        if actors_only:
+            d = {
+                k: v
+                for k, v in d.items()
+                if k
+                not in (
+                    "volume_manager",
+                    "physics_manager",
+                    "chemistry_manager",
+                    "source_manager",
+                    "auxiliary_attributes",
+                )
+            }
         d = self._rewrite_input_paths_in_dict(d, path.parent, path_mode="absolute")
         self.from_dictionary(d)
         serialized_output_dir = d.get("user_info", {}).get("output_dir", Path("output"))
@@ -2694,19 +2782,6 @@ class Simulation(GateObject):
         components. Some attributes are getter-only; others additionally use
         Geant4 hooks and optional per-track storage.
         """
-        if attribute_type in (
-            "ProcessDefinedStepInVolumeAttribute",
-            "LastProcessDefinedStepInVolumeAttribute",
-        ):
-            legacy_name = (
-                "ProcessDefinedStepInVolumeAttributeLegacy"
-                if attribute_type == "ProcessDefinedStepInVolumeAttribute"
-                else "LastProcessDefinedStepInVolumeAttributeLegacy"
-            )
-            warning(
-                f"{legacy_name} has been replaced by the auxiliary attribute "
-                f"{attribute_type} and will be deprecated soon."
-            )
         return self._activate_auxiliary_attribute(attribute_type, name)
 
     def _activate_auxiliary_attribute(self, attribute_type, name):
@@ -2905,13 +2980,6 @@ class Simulation(GateObject):
         poll_interval=1.0,
         timeout=None,
     ):
-        # if windows and MT -> fail
-        if os.name == "nt" and self.multithreaded:
-            fatal(
-                "Error, the multi-thread option is not available for Windows now. "
-                "Run the simulation with one thread."
-            )
-
         if number_of_jobs is not None:
             try:
                 number_of_jobs = int(number_of_jobs)
@@ -2931,6 +2999,13 @@ class Simulation(GateObject):
                 start_new_process = True
             else:
                 from .jobs import SplitRunMergeController
+
+                if campaign_dir is None:
+                    fatal(
+                        f"Simulation.run(number_of_jobs={number_of_jobs}) requires "
+                        f"campaign_dir, the folder of the jobs, e.g. "
+                        f'sim.run(number_of_jobs={number_of_jobs}, campaign_dir="jobs").'
+                    )
 
                 if start_new_process is True:
                     fatal(
@@ -3045,9 +3120,9 @@ class Simulation(GateObject):
         self.source_manager.initialize_before_g4_engine()
 
 
-def create_sim_from_json(path):
+def create_sim_from_json(path, actors_only=False):
     sim = Simulation()
-    sim.from_json_file(path)
+    sim.from_json_file(path, actors_only=actors_only)
     return sim
 
 

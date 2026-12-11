@@ -56,7 +56,7 @@ if __name__ == "__main__":
     sim.run()
 
     # print results
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
     print(stats)
 
     # ----------------------------------------------------------------------------------------------------------

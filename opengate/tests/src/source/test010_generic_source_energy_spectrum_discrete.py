@@ -123,7 +123,7 @@ def root_load_ekin(root_file: str):
 
 
 def add_source_energy_spectrum_discrete(sim, phsp):
-    spectrum = get_spectrum("Lu177", "gamma")
+    spectrum = get_spectrum("Lu177", "gamma", "icrp107")
 
     source = sim.add_source("GenericSource", "beam")
     source.attached_to = phsp.name

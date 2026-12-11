@@ -454,6 +454,8 @@ void init_itk_image(py::module &);
 
 void init_GateImageNestedParameterisation(py::module &);
 
+void init_GateImageRegularParameterisation(py::module &);
+
 void init_GateRepeatParameterisation(py::module &);
 
 void init_GateRunAction(py::module &);
@@ -477,6 +479,8 @@ void init_GateVAuxiliaryAttribute(py::module &);
 void init_GateInteractionCounterAttribute(py::module &);
 
 void init_GateUnscatteredPrimaryAttribute(py::module &);
+
+void init_GateSplitCopyIDAttribute(py::module &);
 
 void init_GateLastInteractionPositionInVolumeAttribute(py::module &);
 
@@ -503,6 +507,10 @@ void init_GateTLEDoseActor(py::module &m);
 
 void init_GateLastVertexInteractionSplittingActor(py::module &m);
 
+void init_GateVolumeEntrySplittingActor(py::module &m);
+
+void init_GateVolumeExitCloningActor(py::module &m);
+
 // Gate digit
 void init_GateVDigitizerWithOutputActor(py::module &);
 
@@ -515,6 +523,8 @@ void init_GateDigitizerDeadTimeActor(py::module &);
 void init_GateDigitizerPileupActor(py::module &);
 
 void init_GateDigitizerReadoutActor(py::module &m);
+
+void init_GateDigitizerChargeInductionActor(py::module &m);
 
 void init_GateDigitizerBlurringActor(py::module &m);
 
@@ -561,6 +571,9 @@ void init_GatePencilBeamSource(py::module &m);
 
 void init_GateVoxelSource(py::module &);
 
+void init_GateFastY90Source(py::module &);
+void init_GateFastY90Kernel(py::module &);
+
 void init_GateVoxelizedPromptGammaTLESource(py::module &);
 
 void init_GateGANSource(py::module &);
@@ -584,6 +597,8 @@ void init_GateHelpers(py::module &);
 void init_GateVolumeVoxelizer(py::module &);
 
 void init_GateImageBox(py::module &m);
+
+void init_GateImageMaskSolid(py::module &m);
 
 PYBIND11_MODULE(opengate_core, m) {
 
@@ -817,6 +832,7 @@ PYBIND11_MODULE(opengate_core, m) {
 
   init_itk_image(m);
   init_GateImageNestedParameterisation(m);
+  init_GateImageRegularParameterisation(m);
   init_GateRepeatParameterisation(m);
   init_GateVSource(m);
   init_GateLastVertexSource(m);
@@ -827,6 +843,8 @@ PYBIND11_MODULE(opengate_core, m) {
   init_GateTemplateSource(m);
   init_GatePencilBeamSource(m);
   init_GateVoxelSource(m);
+  init_GateFastY90Kernel(m);
+  init_GateFastY90Source(m);
   init_GateVoxelizedPromptGammaTLESource(m);
   init_GateGANSource(m);
   init_GatePhaseSpaceSource(m);
@@ -846,6 +864,7 @@ PYBIND11_MODULE(opengate_core, m) {
   init_GateVAuxiliaryAttribute(m);
   init_GateInteractionCounterAttribute(m);
   init_GateUnscatteredPrimaryAttribute(m);
+  init_GateSplitCopyIDAttribute(m);
   init_GateLastInteractionPositionInVolumeAttribute(m);
   init_GateLastProcessDefinedStepInVolumeAttribute(m);
   init_GateProcessDefinedStepInVolumeAttribute(m);
@@ -865,6 +884,8 @@ PYBIND11_MODULE(opengate_core, m) {
 
   init_GateBOptrBremSplittingActor(m);
   init_GateLastVertexInteractionSplittingActor(m);
+  init_GateVolumeEntrySplittingActor(m);
+  init_GateVolumeExitCloningActor(m);
   init_GateGammaFreeFlightOptrActor(m);
   init_GateScatterSplittingFreeFlightOptrActor(m);
 
@@ -877,6 +898,7 @@ PYBIND11_MODULE(opengate_core, m) {
   init_GateDigitizerDeadTimeActor(m);
   init_GateDigitizerPileupActor(m);
   init_GateDigitizerReadoutActor(m);
+  init_GateDigitizerChargeInductionActor(m);
   init_GateDigitizerBlurringActor(m);
   init_GateDigitizerEfficiencyActor(m);
   init_GateDigitizerSpatialBlurringActor(m);
@@ -902,4 +924,5 @@ PYBIND11_MODULE(opengate_core, m) {
   init_GateUniqueVolumeID(m);
   init_GateGeometryUtils(m);
   init_GateImageBox(m);
+  init_GateImageMaskSolid(m);
 }

@@ -36,7 +36,7 @@ if __name__ == "__main__":
     # sim.g4_commands_after_init.append("/tracking/verbose 1")
     sim.run()
 
-    stats = sim.get_actor("Stats")
+    stats = sim.get_actor("stats")
 
     # Gate mac/main_2.mac
     stats_ref = utility.read_stats_file(paths.gate_output / "stat_2.txt")

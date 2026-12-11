@@ -20,6 +20,10 @@ GateVDigitizerWithOutputActor::GateVDigitizerWithOutputActor(
   fActions.insert("EndOfRunAction");
   fActions.insert("EndOfSimulationWorkerAction");
   fActions.insert("EndSimulationAction");
+  // Most digitizer modules only process the digi of the current event:
+  // their event actions may be skipped in events without hit. The modules
+  // that keep digi across events (pileup, dead time, ...) override this.
+  fEventActionsPolicy = kSkipEventActionsWithoutHit;
 
   // init
   fOutputDigiCollection = nullptr;
@@ -120,14 +124,22 @@ void GateVDigitizerWithOutputActor::BeginOfEventAction(const G4Event *event) {
 
 // Called every time a Run ends
 void GateVDigitizerWithOutputActor::EndOfRunAction(const G4Run * /*unused*/) {
-  fOutputDigiCollection->FillToRootIfNeeded(true);
+  // End-of-run batch: an upstream time-sorting actor (pileup, dead time)
+  // releases its last digis at the end of the run. They are processed here as
+  // one more event. The output is not cleared, so that the downstream actors
+  // process them in turn; it is written (or cleared) at the next event or at
+  // the end of the simulation. Without such upstream actor, the batch is empty.
+  fOutputDigiCollection->SetBeginOfEventIndex();
+  EndOfEventAction(nullptr);
   auto &iter = fThreadLocalVDigitizerData.Get().fInputIter;
   iter.Reset();
 }
 
-// Called every time a Run ends
+// Called when the simulation ends, once per worker
 void GateVDigitizerWithOutputActor::EndOfSimulationWorkerAction(
     const G4Run * /*unused*/) {
+  // the output of the last run is not cleared at its end (see EndOfRunAction)
+  fOutputDigiCollection->FillToRootIfNeeded(true);
   fOutputDigiCollection->Write();
 }
 

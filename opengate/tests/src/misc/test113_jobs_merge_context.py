@@ -223,7 +223,7 @@ def build_simulation(output_path, run_timing_intervals, source_n):
 
     sim.physics_manager.global_production_cuts.all = 1.0 * m
 
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.output_filename = "stats.json"
     stats.keep_data_per_run = True
 
@@ -583,7 +583,7 @@ if __name__ == "__main__":
         output_plan
         for output_plan in output_inventory
         if output_plan["job_index"] == 1
-        and output_plan["actor_name"] == "Stats"
+        and output_plan["actor_name"] == "stats"
         and output_plan["output_name"] == "stats"
     )
     dose_plan_job1 = next(
@@ -746,17 +746,17 @@ if __name__ == "__main__":
 
     is_ok = (
         assert_stats_except_runs(
-            merged_sim.get_actor("Stats"),
-            reference_sim.get_actor("Stats"),
+            merged_sim.get_actor("stats"),
+            reference_sim.get_actor("stats"),
             tolerance=[0, 0.10, 0.10],
         )
         and is_ok
     )
 
-    merged_stats_output = merged_sim.get_actor("Stats").user_output.stats
+    merged_stats_output = merged_sim.get_actor("stats").user_output.stats
     merged_stats_item = merged_stats_output.merged_data.get_data_item_object(0)
     manual_stats = build_manual_cumulative_stats_from_per_run(
-        merged_sim.get_actor("Stats")
+        merged_sim.get_actor("stats")
     )
     # Check that the target cumulative stats slot created by jobs merge equals
     # a manual accumulation of the target's own per-run stats slots for the
@@ -975,7 +975,7 @@ if __name__ == "__main__":
         split_root / "job0001" / "simulation.json"
     )
     broken_stats_job_path = broken_stats_job_sim.get_actor(
-        "Stats"
+        "stats"
     ).user_output.stats.get_output_path(which="merged")
     # Check missing-JSON failure handling at the lightweight stats-output level.
     # The cumulative stats JSON is always part of this merge workflow, unlike a

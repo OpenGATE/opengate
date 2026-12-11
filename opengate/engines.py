@@ -40,6 +40,15 @@ def _translate_track_structure_em_physics_to_geant4(track_structure_em_physics):
         )
 
 
+# What Geant4 does with optical photons in a material without optical properties
+# (G4OpBoundaryProcess, status NoRINDEX)
+_optical_no_rindex_consequence = (
+    "Without refractive index (RINDEX), optical photons reaching this volume are "
+    "killed at its boundary (their energy is deposited locally), and no optical "
+    "photon can be produced in it."
+)
+
+
 class EngineBase:
     """
     Base class for all engines (SimulationEngine, VolumeEngine, etc.)
@@ -563,9 +572,10 @@ class PhysicsEngine(EngineBase):
                                         ]
                                     )
                                 else:
-                                    self.simulation_engine.warn_user(
+                                    self.simulation_engine.simulation.warn_user(
                                         f"Could not load the optical material properties for material {mat.GetName()} "
-                                        f"found in volume {vol.name} from file {self.physics_manager.get_optical_properties_file()}"
+                                        f"found in volume {vol.name} from file {self.physics_manager.get_optical_properties_file()}. "
+                                        f"{_optical_no_rindex_consequence}"
                                     )
                 material_name = vol.g4_material.GetName()
                 material_properties = load_optical_properties_from_xml(
@@ -581,7 +591,8 @@ class PhysicsEngine(EngineBase):
                 else:
                     self.simulation_engine.simulation.warn_user(
                         f"Could not load the optical material properties for material {material_name} "
-                        f"found in volume {vol.name} from file {self.physics_manager.get_optical_properties_file()}."
+                        f"found in volume {vol.name} from file {self.physics_manager.get_optical_properties_file()}. "
+                        f"{_optical_no_rindex_consequence}"
                     )
 
     @requires_fatal("physics_manager")
@@ -982,16 +993,40 @@ class ActionEngine(g4.G4VUserActionInitialization, EngineBase):
         self.g4_StackingAction.append(sa)
 
 
-def register_sensitive_detector_to_children(actor, lv):
+def collect_sensitive_volumes(actor, lv, lv_actors):
+    """Add the actor to the list of actors of lv and of all its daughters.
+    lv_actors: {lv name: (lv, [actors])}, the actors in registration order.
+    """
     logger.debug(
         f'Actor: "{actor.user_info.name}" '
         f'(attached to "{actor.attached_to}") '
         f'set to volume "{lv.GetName()}"'
     )
-    actor.RegisterSD(lv)
+    _, actors = lv_actors.setdefault(lv.GetName(), (lv, []))
+    # a LV with several physical volumes (repeater) is visited several times
+    if not any(a is actor for a in actors):
+        actors.append(actor)
     for i in range(lv.GetNoDaughters()):
         child = lv.GetDaughter(i).GetLogicalVolume()
-        register_sensitive_detector_to_children(actor, child)
+        collect_sensitive_volumes(actor, child, lv_actors)
+
+
+def register_shared_sensitive_detectors(lv_actors):
+    """One sensitive detector (GateMultiFunctionalDetector) for all the LVs
+    that have the same list of actors, set on each of them. Geant4 calls each
+    SD at the start and end of every event: one SD per LV costs ~10 ns per
+    LV per event (Stats on the world puts one on every volume).
+    """
+    groups = {}
+    for lv, actors in lv_actors.values():
+        key = tuple(id(a) for a in actors)
+        groups.setdefault(key, (actors, []))[1].append(lv)
+    for actors, lvs in groups.values():
+        # the SD is created by the first RegisterSD, named after lvs[0]
+        for actor in actors:
+            actor.RegisterSD(lvs[0])
+        for lv in lvs[1:]:
+            actors[0].ShareSD(lvs[0], lv)
 
 
 class ActorEngine(EngineBase):
@@ -1037,6 +1072,9 @@ class ActorEngine(EngineBase):
             actor.actor_engine = self
 
     def register_sensitive_detectors(self, world_name):
+        # the actors of each LV are collected first, the SDs are created at the
+        # end: one SD per distinct list of actors (not one per LV)
+        lv_actors = {}
         for actor in self.actor_manager.sorted_actors:
             # 1. Determine which volumes this actor is attached to
             if isinstance(actor.attached_to, str):
@@ -1064,14 +1102,12 @@ class ActorEngine(EngineBase):
                         )
                     )
                     if volume.world_volume.name == world_name:
-                        register_sensitive_detector_to_children(
-                            actor, volume.g4_logical_volume
+                        collect_sensitive_volumes(
+                            actor, volume.g4_logical_volume, lv_actors
                         )
             # This must happen here, after Geant4 has constructed the physical
-            # volumes for the current world. The ActorBase hook resolves
-            # concrete (attached physical volume -> mother physical volume)
-            # pairs, which cannot be derived earlier from user_info alone.
-            actor.initialize_attached_volume_mother_pairs(world_name)
+            # volumes for the current world (used to detect exiting steps).
+            actor.initialize_attached_physical_volumes(world_name)
 
             # 4. Handle Biasing Operators/Actors (specific)
             # this is needed for MultiThread run
@@ -1081,33 +1117,7 @@ class ActorEngine(EngineBase):
                 if actor_in_current_world:
                     actor.ConfigureForWorker()
 
-    def register_sensitive_detectors_OLD(self, world_name):
-        for actor in self.actor_manager.sorted_actors:
-            if actor.IsSensitiveDetector() is True:
-                # Step: only enabled if attachTo a given volume.
-                # Propagated to all child and sub-child.
-                # tree = volume_manager.volumes_tree
-                if isinstance(actor.attached_to, str):
-                    # make a list with one single element
-                    mothers = [actor.attached_to]
-                else:
-                    mothers = actor.attached_to
-                # add SD for all mothers
-                for volume_name in mothers:
-                    volume = (
-                        self.simulation_engine.simulation.volume_manager.get_volume(
-                            volume_name
-                        )
-                    )
-                    if volume.world_volume.name == world_name:
-                        register_sensitive_detector_to_children(
-                            actor, volume.g4_logical_volume
-                        )
-
-            # this is specific for BiasingOperator/Actor
-            # this is needed for MultiThread run
-            if hasattr(actor, "ConfigureForWorker"):
-                actor.ConfigureForWorker()
+        register_shared_sensitive_detectors(lv_actors)
 
     def start_simulation(self):
         # consider the priority value of the actors

@@ -80,7 +80,7 @@ For **Geant4**, you need to compile with the following options:
 
 .. code:: bash
 
-   git clone --branch v11.4.2 https://github.com/Geant4/geant4.git --depth 1
+   git clone --branch v11.4.3 https://github.com/Geant4/geant4.git --depth 1
    mkdir geant4.11-build
    cd geant4.11-build
    cmake -DCMAKE_CXX_FLAGS=-std=c++17 \
@@ -100,8 +100,8 @@ Change the QT flags (GEANT4_USE_QT and DGEANT4_USE_OPENGL_X11) to OFF if you did
   It will avoid the `TLS problem <#step-5-before-running>`_ but it slows
   your simulation by about 10%:
 
-:warning: since July 2026, `Geant4
-  v11.4.2 <https://geant4.web.cern.ch/download/11.4.2.html>`__ is needed.
+:warning: since November 2026, `Geant4
+  v11.4.3 <https://geant4.web.cern.ch/download/11.4.3.html>`__ is needed.
 
 STEP 2 - ITK
 ------------
@@ -203,6 +203,8 @@ Documentation for the documentation
 The document is created with `readthedoc <https://docs.readthedocs.io/en/stable/index.html>`_. To build the html pages locally, use `make html` in the `docs/` folder of the source directory. Configuration is in the `docs/source/conf.py` file. The current theme is `sphinx_pdj_theme <https://github.com/jucacrispim/sphinx_pdj_theme>`_.
 
 You also need to install some packages : ``python -m pip install sphinx sphinx-copybutton pydata-sphinx-theme``
+
+Figures are PNG files in ``docs/source/figures``. When a figure is drawn by a script (a diagram, not a simulation result), the script is in ``docs/figures_scripts``, named ``make_figure_<name>.py``; by default it writes ``docs/source/figures/<name>.png``. Run it again after changing the figure. To open the full-size image when the reader clicks on it, add ``:target: ../_images/<name>.png`` to the ``image`` directive.
 
 Help with reStructuredText syntax:
 

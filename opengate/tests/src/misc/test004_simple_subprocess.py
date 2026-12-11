@@ -30,7 +30,7 @@ if __name__ == "__main__":
     source.direction.momentum = [0, 0, 1]
     source.number_of_primaries = 200000
 
-    stats = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stats = sim.add_actor("SimulationStatisticsActor", "stats")
     stats.track_types_flag = True
 
     # run

@@ -133,18 +133,11 @@ void GatePhaseSpaceActor::SteppingAction(G4Step *step) {
 
   auto &l = fThreadLocalData.Get();
 
-  bool entering = false;
-  if (fStoreEnteringStep) {
-    // Particle enters the volume if the pre step is at the volume boundary
-    entering = step->GetPreStepPoint()->GetStepStatus() == fGeomBoundary;
-  }
-
-  bool exiting = false;
-  if (fStoreExitingStep) {
-    // Particle exits the volume if the post step is at the volume boundary or
-    // at the world boundary if the phsp is attached to the world
-    exiting = IsStepExitingAttachedVolume(step);
-  }
+  // Computed by GateVActor::ProcessHits, before the filter
+  const bool entering =
+      fStoreEnteringStep && IsCurrentStepEnteringAttachedVolume();
+  const bool exiting =
+      fStoreExitingStep && IsCurrentStepExitingAttachedVolume();
 
   // When this is the first time we've seen this particle, fFirstStepInVolume is
   // true We then set it to false

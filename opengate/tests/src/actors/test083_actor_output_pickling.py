@@ -22,7 +22,7 @@ if __name__ == "__main__":
     actor1.edep.keep_data_per_run = True
 
     # add stat actor
-    stat = sim.add_actor("SimulationStatisticsActor", "Stats")
+    stat = sim.add_actor("SimulationStatisticsActor", "stats")
     stat.track_types_flag = True
 
     kill = sim.add_actor("KillActor", "kill")
@@ -32,7 +32,7 @@ if __name__ == "__main__":
     print("***************  UNPICKLE SIM ***************")
     sim_reloaded = pickle.loads(sim_pickled)
 
-    stat_reloaded = sim_reloaded.get_actor("Stats")
+    stat_reloaded = sim_reloaded.get_actor("stats")
     actor1_reloaded = sim_reloaded.get_actor("actor1")
     actor1_reloaded.edep.output_filename = "reloaded.mhd"
     actor1_reloaded.edep_uncertainty.active = False
