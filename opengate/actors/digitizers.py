@@ -1,5 +1,8 @@
 from typing import List
+import hashlib
+import os
 import numpy as np
+from pathlib import Path
 from scipy.spatial.transform import Rotation
 import opengate_core as g4
 from ..base import process_cls
@@ -7,6 +10,15 @@ from .base import ActorBase
 from ..exception import fatal, warning
 from ..definitions import fwhm_to_sigma
 from ..utility import g4_units
+from ..physics import load_optical_properties_from_xml
+from ..contrib.optical.generative_bundle import (
+    DEFAULT_TARGET_BATCH,
+    DERIVED_FROM_HIT,
+    DERIVED_WORLD_FROM_MODULE,
+    INPUT_MODE_VECTOR,
+    GenerativeModelBundle,
+    validate_outputs,
+)
 from ..image import (
     align_image_with_physical_volume,
     update_image_py_to_cpp,
@@ -726,6 +738,511 @@ class DigitizerDeadTimeActor(DigitizerWithRootOutput, g4.GateDigitizerDeadTimeAc
         # Keep this trampoline thin: do not put functional Python logic here.
         # Concrete Python-side finalization belongs in end_simulation_action().
         g4.GateDigitizerDeadTimeActor.EndSimulationAction(self)
+        DigitizerBase.EndSimulationAction(self)
+
+
+# 'derived' as C++ gets it, must match fDerived* in
+# GateDigitizerOpticalGenerativeActor.h
+_DERIVATION_CODES = {
+    None: 0,
+    DERIVED_WORLD_FROM_MODULE: 1,
+    DERIVED_FROM_HIT: 2,
+}
+
+
+class DigitizerOpticalGenerativeActor(
+    DigitizerWithRootOutput, g4.GateDigitizerOpticalGenerativeActor
+):
+    """
+    Replaces optical photon tracking with a generative model. For every hit, the number of
+    scintillation photons is sampled as in G4Scintillation, and the model generates these
+    photons, conditioned on the hit position in the module-local frame. A GPU is not
+    required, but recommended.
+
+    The generator is either a generative model bundle (path to a directory or zip, or an
+    opened GenerativeModelBundle, see docs/generative_bundle_contract.md) or an object
+    with generate_batch(x, y, z, time, n_photons).
+
+    A bundle sets outputs, local_axes_order and local_position_offset from its manifest.
+    Its batch.input_mode decides how the model is called: 'scalar' once per hit, 'vector'
+    with the photons of several hits pooled into calls of exactly batch.target_batch,
+    also across events unless event_wise_pooled is set.
+
+    A plain object has no manifest, so 'outputs' must declare its columns. It is called
+    once per hit and returns one array per column, all of the same length, which may be
+    smaller than n_photons.
+
+    If the bundle has an efficiency map, the number of photons per hit is reduced with a
+    binomial draw before the model is called. For an ONNX bundle, the noise drawn in the
+    model is seeded from the GATE seed.
+
+    Input: a digi collection with TotalEnergyDeposit, PostPositionLocalModule and
+    GlobalTime, e.g. from a DigitizerHitsCollectionActor.
+    Output: the declared attributes plus SourceHitIndex, which identifies the hit a photon
+    comes from (unless skip_attributes lists it).
+    """
+
+    user_info_defaults = {
+        "input_digi_collection": (
+            "Hits",
+            {
+                "doc": "Digi collection to be used as input (one row per energy-deposition step, e.g. the output of a DigitizerHitsCollectionActor).",
+            },
+        ),
+        "generator": (
+            None,
+            {
+                "doc": "A generative model bundle (path to a directory or zip, or an opened GenerativeModelBundle), "
+                "or an object with generate_batch(x, y, z, time, n_photons). A bundle is configured from its "
+                "manifest, a plain object needs 'outputs' and is called once per hit.",
+            },
+        ),
+        "outputs": (
+            None,
+            {
+                "doc": "The output schema: a list of dicts declaring which GATE digi attribute each model column fills, in the order the model returns them, e.g. {'attribute': 'KineticEnergy', 'unit': 'eV'} or {'attribute': 'Direction', 'component': 'x', 'unit': '1'}. "
+                "Only for a plain generator object, a bundle declares it in its manifest.",
+            },
+        ),
+        "local_axes_order": (
+            [0, 1, 2],
+            {
+                "doc": "Permutation of [0,1,2] applied to the module-local axes before they are passed to the generator. "
+                "A bundle sets it from its manifest.",
+            },
+        ),
+        "local_position_offset": (
+            [0.0, 0.0, 0.0],
+            {
+                "doc": "Offset in mm, one value per model axis (in the order after local_axes_order), added to the module-local position before it is passed to the generator. "
+                "A bundle sets it from its manifest.",
+            },
+        ),
+        "event_wise_pooled": (
+            False,
+            {
+                "doc": "Pooled mode only: pool the photons within each event instead of across events, "
+                "the pool is emptied at the end of every event. Required when another digitizer reads this actor's output, "
+                "since that digitizer only sees what is written during its own event. Smaller batches, so slower.",
+            },
+        ),
+        "efficiency_scale": (
+            1.0,
+            {
+                "doc": "Multiplies the bundle's efficiency map, e.g. for the PDE of the sensor. "
+                "Without a map it is the efficiency itself.",
+            },
+        ),
+        "optical_properties_file": (
+            Path(os.path.dirname(os.path.dirname(__file__)))
+            / "data"
+            / "OpticalProperties.xml",
+            {
+                "doc": "Path to the XML file containing optical material properties. Defaults to opengate/data/OpticalProperties.xml. "
+                "SCINTILLATIONYIELD and RESOLUTIONSCALE of the attached volume's material are read from it.",
+                "is_input_file": True,
+            },
+        ),
+        "skip_attributes": (
+            [],
+            {
+                "doc": "Attributes to leave out of the output. Only 'SourceHitIndex' is allowed, "
+                "the others are set by 'outputs' or the bundle's manifest.",
+            },
+        ),
+        "clear_every": (
+            1e5,
+            {
+                "doc": "The memory consumed by the actor is minimized after having processed the specified amount of digis.",
+            },
+        ),
+        "_output_attribute_names": ([], {"doc": "Internal, see 'outputs'."}),
+        "_output_components": ([], {"doc": "Internal, see 'outputs'."}),
+        "_output_column_indices": ([], {"doc": "Internal, see 'outputs'."}),
+        "_output_constants": ([], {"doc": "Internal, see 'outputs'."}),
+        "_output_relative_to_hit": ([], {"doc": "Internal, see 'outputs'."}),
+        "_output_derived": ([], {"doc": "Internal, see 'outputs'."}),
+        "_target_batch": (
+            0,
+            {
+                "doc": "Internal. Photons per pooled model call; 0 calls it "
+                "once per hit.",
+            },
+        ),
+    }
+
+    def __init__(self, *args, **kwargs):
+        # Resolved in resolve_and_validate_config, consumed in
+        # StartSimulationAction; None means "not resolved yet".
+        self._scintillation_yield = None
+        self._resolution_scale = None
+        # the model's length unit in mm, from the bundle's coordinates.unit
+        self._coordinate_factor = 1.0
+        # Per model column, applied to it before it is handed to C++
+        self._column_factors = None
+        self._column_offsets = None
+        # scalar mode: max photons per call, None means one call per hit
+        self._scalar_target_batch = None
+        # set for a bundle whose model takes per-photon conditioning, which
+        # lets the actor pool several hits into one call
+        self._pooled = False
+        # arguments of SetEfficiencyMap, None keeps every released photon
+        self._efficiency_map = None
+        DigitizerBase.__init__(self, *args, **kwargs)
+        self.__initcpp__()
+
+    def __initcpp__(self):
+        g4.GateDigitizerOpticalGenerativeActor.__init__(self, self.user_info)
+        self.AddActions({"StartSimulationAction", "EndSimulationAction"})
+
+    def to_dictionary(self):
+        d = super().to_dictionary()
+        # an opened bundle is stored by its path and opened again when the
+        # simulation is read back, e.g. in a split job
+        generator = self.user_info.generator
+        if isinstance(generator, GenerativeModelBundle):
+            d["user_info"]["generator"] = generator.bundle_path.resolve()
+        return d
+
+    def resolve_and_validate_config(self, context=None):
+        # Validate everything that does not need the Geant4 runtime, so a
+        # misconfigured actor fails before the engine starts (and before a
+        # split simulation is packaged into jobs).
+        super().resolve_and_validate_config(context=context)
+
+        if self.user_info.generator is None:
+            fatal(
+                f"DigitizerOpticalGenerativeActor '{self.name}' requires a "
+                f"'generator': a generative model bundle, or an object "
+                f"implementing generate_batch(x, y, z, time, n_photons)."
+            )
+
+        # A bundle path is opened here, the model itself is loaded only in
+        # StartSimulationAction
+        if isinstance(self.user_info.generator, (str, Path)):
+            self.user_info.generator = GenerativeModelBundle(
+                self.user_info.generator, defer_model_load=True
+            )
+        # also for a bundle the user opened, otherwise its coordinates are ignored
+        if isinstance(self.user_info.generator, GenerativeModelBundle):
+            self._resolve_bundle_config(self.user_info.generator)
+
+        # Resolve the output schema and hand it to C++ as flat vectors.
+        self._resolve_output_schema()
+
+        if self.user_info.event_wise_pooled and not self._pooled:
+            self.warn_user(
+                f"DigitizerOpticalGenerativeActor '{self.name}': event_wise_pooled "
+                f"has no effect, since the generator is called once per hit and "
+                f"does not pool. Only a bundle with input_mode 'vector' pools."
+            )
+
+        # C++ only knows how to leave out SourceHitIndex
+        others = [a for a in self.user_info.skip_attributes if a != "SourceHitIndex"]
+        if others:
+            fatal(
+                f"DigitizerOpticalGenerativeActor '{self.name}': skip_attributes "
+                f"can only hold 'SourceHitIndex', got {others}. The other "
+                f"attributes are set by 'outputs' or the bundle's manifest."
+            )
+
+        # needs the coordinates resolved above
+        self._resolve_efficiency()
+
+        # a digitizer reading this output needs complete events
+        self._check_readers()
+
+        # Resolve the scintillation yield from the optical properties XML for
+        # the material of the attached volume. The volume manager is resolved
+        # before the actor manager, so the material is available here.
+        self._resolve_scintillation_yield()
+
+    def _resolve_output_schema(self):
+        generator = self.user_info.generator
+        if isinstance(generator, GenerativeModelBundle):
+            outputs = generator.resolved_outputs()
+            if generator.input_mode == INPUT_MODE_VECTOR:
+                # the model takes one conditioning entry per photon, so the
+                # actor can pool hits until the batch is full
+                self._pooled = True
+                self.user_info._target_batch = (
+                    generator.target_batch or DEFAULT_TARGET_BATCH
+                )
+            else:
+                self._scalar_target_batch = generator.target_batch
+        elif self.user_info.outputs is None:
+            fatal(
+                f"DigitizerOpticalGenerativeActor '{self.name}': the generator is not "
+                f"a bundle, so set 'outputs' to declare which GATE attribute each "
+                f"column returns."
+            )
+        else:
+            # a plain generator object is always called with the whole hit
+            outputs = validate_outputs(
+                self.user_info.outputs,
+                f"DigitizerOpticalGenerativeActor '{self.name}'",
+            )
+
+        self.user_info._output_attribute_names = [e["attribute"] for e in outputs]
+        self.user_info._output_components = [e["component"] or "" for e in outputs]
+        self.user_info._output_column_indices = [e["column_index"] for e in outputs]
+        self.user_info._output_constants = [e["constant"] for e in outputs]
+        self.user_info._output_relative_to_hit = [
+            1 if e["relative_to_hit"] else 0 for e in outputs
+        ]
+        self.user_info._output_derived = [
+            _DERIVATION_CODES[e.get("derived")] for e in outputs
+        ]
+
+        # Unit factor and offset per model column, in column order, so that
+        # _call_generator can apply them as one vectorized op per column.
+        columns = [e for e in outputs if e["column_index"] >= 0]
+        columns.sort(key=lambda e: e["column_index"])
+        self._column_factors = [e["factor"] for e in columns]
+        self._column_offsets = [e["offset"] for e in columns]
+
+    def _resolve_efficiency(self):
+        # C++ looks the map up at PostPositionLocalModule, so it goes into
+        # GATE's module frame here
+        scale = self.user_info.efficiency_scale
+        if not isinstance(scale, (int, float)) or scale < 0:
+            fatal(
+                f"DigitizerOpticalGenerativeActor '{self.name}': efficiency_scale="
+                f"{scale!r}, it must be a number >= 0."
+            )
+        generator = self.user_info.generator
+        efficiency = (
+            generator.efficiency
+            if isinstance(generator, GenerativeModelBundle)
+            else None
+        )
+        if efficiency is None:
+            if scale == 1:
+                self._efficiency_map = None
+                return
+            # no map, so one value everywhere
+            axes = [np.zeros(1)] * 3
+            values = np.full((1, 1, 1), float(scale))
+            nearest = [True] * 3
+        else:
+            # model axis m is (local[ax[m]] + off[m]) / f, see _call_generator
+            ax = self.user_info.local_axes_order
+            off = self.user_info.local_position_offset
+            f = self._coordinate_factor
+            model_axis = [ax.index(g) for g in range(3)]
+            axes = [efficiency["axes"][m] * f - off[m] for m in model_axis]
+            values = np.transpose(efficiency["values"], model_axis) * scale
+            nearest = [efficiency["interpolation"][m] == "nearest" for m in model_axis]
+        if values.max() > 1:
+            fatal(
+                f"DigitizerOpticalGenerativeActor '{self.name}': efficiency_scale="
+                f"{scale} lifts the efficiency above 1 (up to {values.max():.3g})."
+            )
+        self._efficiency_map = (
+            *[a.tolist() for a in axes],
+            values.ravel().tolist(),
+            nearest,
+        )
+
+    def _check_readers(self):
+        # pooled across events, a reader would get photons of other events in
+        # its slice and never see the batch flushed at the end of the run
+        if not self._pooled or self.user_info.event_wise_pooled:
+            return
+        readers = [
+            a.name
+            for a in self.simulation.actor_manager.actors.values()
+            if a is not self
+            and (
+                a.user_info.get("input_digi_collection") == self.name
+                or self.name in (a.user_info.get("input_digi_collections") or [])
+            )
+        ]
+        if readers:
+            fatal(
+                f"DigitizerOpticalGenerativeActor '{self.name}': {readers} read "
+                f"the output of this actor, but its bundle pools photons across "
+                f"events, so they would get photons of other events and miss the "
+                f"last batch of the run. Set event_wise_pooled=True."
+            )
+
+    def _resolve_scintillation_yield(self):
+        volume = self.simulation.volume_manager.get_volume(self.attached_to)
+        material_name = volume.material
+        props = load_optical_properties_from_xml(
+            self.user_info.optical_properties_file, material_name
+        )
+        if props is None or "SCINTILLATIONYIELD" not in props["constant_properties"]:
+            fatal(
+                f"DigitizerOpticalGenerativeActor '{self.name}': could not find "
+                f"SCINTILLATIONYIELD for material '{material_name}' in "
+                f"{self.user_info.optical_properties_file}."
+            )
+        self._scintillation_yield = props["constant_properties"]["SCINTILLATIONYIELD"][
+            "property_value"
+        ]
+        # Geant4 also stops when a scintillator has no RESOLUTIONSCALE
+        if "RESOLUTIONSCALE" not in props["constant_properties"]:
+            fatal(
+                f"DigitizerOpticalGenerativeActor '{self.name}': could not find "
+                f"RESOLUTIONSCALE for material '{material_name}' in "
+                f"{self.user_info.optical_properties_file}."
+            )
+        self._resolution_scale = props["constant_properties"]["RESOLUTIONSCALE"][
+            "property_value"
+        ]
+        if self._resolution_scale < 0:
+            fatal(
+                f"DigitizerOpticalGenerativeActor '{self.name}': RESOLUTIONSCALE "
+                f"of material '{material_name}' is {self._resolution_scale}, "
+                f"it must not be negative."
+            )
+
+    def initialize(self):
+        DigitizerBase.initialize(self)
+        self.InitializeUserInfo(self.user_info)
+        self.InitializeCpp()
+
+    def _call_pooled_generator(self, cpp_actor):
+        # called by C++ once a batch is full; the inputs hold one entry per
+        # photon and cover several hits, so the model gets them as arrays
+        ax = self.user_info.local_axes_order
+        off = self.user_info.local_position_offset
+        f = self._coordinate_factor
+        coords = [cpp_actor.fInputXs, cpp_actor.fInputYs, cpp_actor.fInputZs]
+        x = (coords[ax[0]] + off[0]) / f
+        y = (coords[ax[1]] + off[1]) / f
+        z = (coords[ax[2]] + off[2]) / f
+
+        columns = self.user_info.generator.generate_pooled(
+            x, y, z, cpp_actor.fInputTimes
+        )
+        self._apply_column_units(cpp_actor, columns)
+
+    def _apply_column_units(self, cpp_actor, columns):
+        if len(columns) != len(self._column_factors):
+            fatal(
+                f"DigitizerOpticalGenerativeActor '{self.name}': the generator "
+                f"returned {len(columns)} columns, but the declared output "
+                f"schema expects {len(self._column_factors)}. Check the "
+                f"'outputs' list against what the model returns."
+            )
+        cpp_actor.fOutputColumns = [
+            np.asarray(column, dtype=np.float64) * factor + offset
+            for column, factor, offset in zip(
+                columns, self._column_factors, self._column_offsets
+            )
+        ]
+
+    def _call_generator(self, cpp_actor):
+        # called once per hit by C++; writes N photon records as columns
+        coords = [cpp_actor.fInputX, cpp_actor.fInputY, cpp_actor.fInputZ]
+        ax = self.user_info.local_axes_order
+        off = self.user_info.local_position_offset
+        # offset is in mm, the model gets its own length unit
+        f = self._coordinate_factor
+        x = (coords[ax[0]] + off[0]) / f
+        y = (coords[ax[1]] + off[1]) / f
+        z = (coords[ax[2]] + off[2]) / f
+        time = cpp_actor.fInputTime
+        n_photons = cpp_actor.fInputN
+
+        generate_batch = self.user_info.generator.generate_batch
+        limit = self._scalar_target_batch
+        if limit is None or n_photons <= limit:
+            columns = generate_batch(x, y, z, time, n_photons)
+        else:
+            # split the hit into calls of at most target_batch photons
+            parts = []
+            remaining = n_photons
+            while remaining > 0:
+                n = min(remaining, limit)
+                parts.append(generate_batch(x, y, z, time, n))
+                remaining -= n
+            if len({len(p) for p in parts}) != 1:
+                fatal(
+                    f"DigitizerOpticalGenerativeActor '{self.name}': the "
+                    f"generator returned a different number of columns for "
+                    f"different batches of the same hit."
+                )
+            # a batch may return fewer rows than asked for, so the pieces need
+            # not be the same length; concatenating them is still correct
+            columns = [np.concatenate(pieces) for pieces in zip(*parts)]
+
+        self._apply_column_units(cpp_actor, columns)
+
+    def _resolve_bundle_config(self, bundle):
+        # auto-configure/validate local_axes_order and local_position_offset against the manifest
+        expected_axes_order = bundle.expected_local_axes_order()
+        expected_offset = bundle.expected_local_position_offset()
+
+        axes_order_was_set = self.user_info.local_axes_order != [0, 1, 2]
+        offset_was_set = self.user_info.local_position_offset != [0.0, 0.0, 0.0]
+
+        if axes_order_was_set:
+            if self.user_info.local_axes_order != expected_axes_order:
+                fatal(
+                    f"DigitizerOpticalGenerativeActor '{self.name}': "
+                    f"local_axes_order={self.user_info.local_axes_order} was set "
+                    f"explicitly, but the generative model bundle "
+                    f"'{bundle.bundle_path}' declares "
+                    f"coordinates.axes_order="
+                    f"{bundle.coordinates['axes_order']}, which implies "
+                    f"local_axes_order={expected_axes_order}. Remove the "
+                    f"explicit local_axes_order to let it be auto-configured "
+                    f"from the bundle, or set it to the expected value."
+                )
+        else:
+            self.user_info.local_axes_order = expected_axes_order
+
+        if offset_was_set:
+            if self.user_info.local_position_offset != expected_offset:
+                fatal(
+                    f"DigitizerOpticalGenerativeActor '{self.name}': "
+                    f"local_position_offset={self.user_info.local_position_offset} "
+                    f"was set explicitly, but the generative model bundle "
+                    f"'{bundle.bundle_path}' declares coordinates.offset="
+                    f"{bundle.coordinates.get('offset')} in "
+                    f"{bundle.coordinates.get('unit')!r}, which implies "
+                    f"local_position_offset={expected_offset}. Remove the "
+                    f"explicit local_position_offset to let it be "
+                    f"auto-configured from the bundle, or set it to the "
+                    f"expected value."
+                )
+        else:
+            self.user_info.local_position_offset = expected_offset
+
+        self._coordinate_factor = bundle.coordinate_unit_factor()
+
+    def _onnx_seed(self):
+        # Hashed, because onnxruntime's CPU kernels use seed + node index, so
+        # split jobs (seed + job index) would share noise. The name keeps two
+        # actors apart.
+        seed = self.actor_engine.simulation_engine.current_random_seed
+        digest = hashlib.sha256(f"{seed}/{self.name}".encode()).digest()
+        return int.from_bytes(digest[:8], "little") >> 1
+
+    def StartSimulationAction(self):
+        DigitizerBase.StartSimulationAction(self)
+
+        if self._scintillation_yield is None:
+            self.resolve_and_validate_config()
+        # Deserialize the model now (GPU session, torch/onnxruntime import).
+        if isinstance(self.user_info.generator, GenerativeModelBundle):
+            self.user_info.generator.load_model(seed=self._onnx_seed())
+        self.fScintillationYield = self._scintillation_yield
+        self.fResolutionScale = self._resolution_scale
+        if self._efficiency_map is not None:
+            self.SetEfficiencyMap(*self._efficiency_map)
+        self.SetGeneratorFunction(
+            self._call_pooled_generator if self._pooled else self._call_generator
+        )
+        g4.GateDigitizerOpticalGenerativeActor.StartSimulationAction(self)
+
+    def EndSimulationAction(self):
+        # Keep this trampoline thin: do not put functional Python logic here.
+        # Concrete Python-side finalization belongs in end_simulation_action().
+        g4.GateDigitizerOpticalGenerativeActor.EndSimulationAction(self)
         DigitizerBase.EndSimulationAction(self)
 
 
@@ -2312,6 +2829,7 @@ process_cls(DigitizerWithRootOutput)
 process_cls(DigitizerAdderActor)
 process_cls(DigitizerBlurringActor)
 process_cls(DigitizerDeadTimeActor)
+process_cls(DigitizerOpticalGenerativeActor)
 process_cls(DigitizerPileupActor)
 process_cls(DigitizerSpatialBlurringActor)
 process_cls(DigitizerEfficiencyActor)
