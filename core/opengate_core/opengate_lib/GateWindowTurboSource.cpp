@@ -119,7 +119,7 @@ void GateWindowTurboSource::PrepareNextRun() {
   spswt->SetMaxSolidAngle(max_solid_angle);
 }
 
-void GateWindowTurboSource::Visualize() const {
+void GateWindowTurboSource::Visualize() {
   if (G4Threading::GetNumberOfRunningWorkerThreads() > 0 and fVisCount > 0) {
     G4Exception("GateWindowTurboSource::Visualize", "VisualizeWTSourceInMTMode",
                 JustWarning,

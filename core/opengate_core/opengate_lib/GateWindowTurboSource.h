@@ -44,7 +44,7 @@ public:
   void VisualizeOneWindow(G4Color color, G4double width, int run_id) const;
   void InitializeUserInfo(py::dict &user_info) override;
   virtual double CalcNextTime(double current_simulation_time) override;
-  virtual void Visualize() const override;
+  virtual void Visualize() override;
   virtual unsigned long
   GetExpectedNumberOfEvents(const TimeIntervals &time_intervals) override;
 
