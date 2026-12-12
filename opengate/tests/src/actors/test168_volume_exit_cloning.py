@@ -9,9 +9,15 @@ box and one detector. Clones: the gammas that exit the box are cloned to 3
 copies of (box + detector) placed far away, one of them rotated, one with a
 weight 0.5, and with two subsets of events. Each copy must give the analog
 spectrum, times its weight and the fraction of the events of its subsets.
-Then the same with acceptance boxes (the detector of each copy): the clones
-whose line misses the detector are not created, the spectra are unchanged
-(no scatter outside the boxes: vacuum).
+A water slab stands between the box and each detector. Then the same with
+acceptance boxes (the slab and the detector of each copy): the clones whose
+line misses them are not created, the spectra are unchanged (no scatter
+outside the boxes: vacuum). Last, the actor attached to a vacuum envelope
+around the box that also covers the place of the slab (no slab at the
+origin): with clone_at="exit" the clones start on the envelope, after the
+place of the slab, and miss it (more counts, checked); with
+clone_at="step_start" they start where the gammas leave the box, and cross
+the slab of their copy as in the analog.
 """
 
 import numpy as np
@@ -38,6 +44,8 @@ SUBSETS = [[0, 1], [0, 2]]
 EXPECTED = [1.0, 0.5, 0.25]
 SEED = 123
 DETECTOR_POSITION = np.array([15 * cm, 0, 0])
+SLAB_POSITION = np.array([7.5 * cm, 0, 0])
+BOXES_CENTER = np.array([11 * cm, 0, 0])
 
 
 def add_box_and_detector(sim, suffix, translation, rotation):
@@ -51,6 +59,11 @@ def add_box_and_detector(sim, suffix, translation, rotation):
     det.material = "G4_SODIUM_IODIDE"
     det.translation = list(rotation @ DETECTOR_POSITION + np.array(translation))
     det.rotation = rotation
+    slab = sim.add_volume("Box", f"slab{suffix}")
+    slab.size = [2 * cm, 10 * cm, 10 * cm]
+    slab.material = "G4_WATER"
+    slab.translation = list(rotation @ SLAB_POSITION + np.array(translation))
+    slab.rotation = rotation
     return box, det
 
 
@@ -102,12 +115,21 @@ def run(paths, mode, number_of_primaries):
         box = sim.add_volume("Box", "box")
         box.size = [10 * cm] * 3
         box.material = "G4_WATER"
+        attached = box
+        if mode.startswith("envelope"):
+            # the envelope covers the place of the slab (only in the copies)
+            attached = sim.add_volume("Box", "envelope")
+            attached.size = [18 * cm] * 3
+            attached.material = "G4_Galactic"
+            box.mother = attached.name
         for k, (t, r, _) in enumerate(CLONES):
             _, det = add_box_and_detector(sim, f"_{k}", t, r)
             singles.append(add_singles(sim, det, mode))
         copy_id = sim.activate_auxiliary_attribute("SplitCopyIDAttribute", "copy_id")
         clone = sim.add_actor("VolumeExitCloningActor", "clone")
-        clone.attached_to = box.name
+        clone.attached_to = attached.name
+        if mode == "envelope_step_start":
+            clone.clone_at = "step_start"
         clone.translations = [c[0] for c in CLONES]
         clone.rotations = [c[1] for c in CLONES]
         clone.weights = [c[2] for c in CLONES]
@@ -117,8 +139,9 @@ def run(paths, mode, number_of_primaries):
             clone.acceptance_boxes = [
                 [
                     {
-                        "center": r @ DETECTOR_POSITION + np.array(t),
-                        "size": [1 * cm, 10 * cm, 10 * cm],
+                        # the slab and the detector
+                        "center": r @ BOXES_CENTER + np.array(t),
+                        "size": [9 * cm, 10 * cm, 10 * cm],
                         "rotation": r,
                     }
                 ]
@@ -162,9 +185,18 @@ if __name__ == "__main__":
     ha, va = weighted_spectrum(fa[0], ta[0], bins)
 
     is_ok = True
-    for mode in ("clone", "clone_aa"):
+    for mode in ("clone", "clone_aa", "envelope_exit", "envelope_step_start"):
         fc, tc, counts = run(paths, mode, n_primaries)
         print(f"== {mode}")
+        if mode == "envelope_exit":
+            # the clones miss the slab: more counts in the peak than the analog
+            hc, vc = weighted_spectrum(fc[0], tc[0], bins)
+            z = (hc[-1] - ha[-1]) / np.sqrt(va[-1] + vc[-1])
+            print(
+                f"clone 0, peak: analog {ha[-1]:.1f} clone {hc[-1]:.1f} z {z:+.2f} (expected > 4)"
+            )
+            is_ok = is_ok and z > 4
+            continue
         for k in range(len(CLONES)):
             hc, vc = weighted_spectrum(fc[k], tc[k], bins)
             f = EXPECTED[k]
@@ -189,7 +221,7 @@ if __name__ == "__main__":
         # (the original is killed: at most one cloned gamma per event)
         is_ok = is_ok and 0 < n_cloned <= n_primaries
         is_ok = is_ok and n_clones + n_rejected == 2 * n_cloned
-        if mode == "clone":
+        if mode != "clone_aa":
             is_ok = is_ok and n_rejected == 0
         else:
             is_ok = is_ok and n_rejected > n_clones

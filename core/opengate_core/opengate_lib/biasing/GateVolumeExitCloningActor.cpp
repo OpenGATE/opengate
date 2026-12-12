@@ -25,6 +25,11 @@ void GateVolumeExitCloningActor::InitializeUserInfo(py::dict &user_info) {
   fMinEnergy = DictGetDouble(user_info, "min_energy");
   fMaxEnergy = DictGetDouble(user_info, "max_energy");
   fKeepOriginal = DictGetBool(user_info, "keep_original");
+  const auto clone_at = DictGetStr(user_info, "clone_at");
+  if (clone_at != "exit" && clone_at != "step_start")
+    Fatal(name + ": clone_at must be 'exit' or 'step_start', not '" + clone_at +
+          "'");
+  fCloneAtStepStart = clone_at == "step_start";
 
   // The transforms (prepared by the Python side: one entry per clone)
   fTranslations = DictGetVecG4ThreeVector(user_info, "translations");
@@ -179,7 +184,11 @@ void GateVolumeExitCloningActor::SteppingAction(G4Step *step) {
       G4RunManager::GetRunManager()->GetCurrentEvent()->GetEventID();
   const auto &subset = fSubsets[event_id % fSubsets.size()];
 
-  const auto &position = post->GetPosition();
+  // The start point of the clones: the exit point, or the start of the step
+  // (same direction, energy and polarization: no interaction on the step,
+  // which ends on the boundary)
+  const auto *start = fCloneAtStepStart ? step->GetPreStepPoint() : post;
+  const auto &position = start->GetPosition();
   const auto &direction = post->GetMomentumDirection();
   const auto &polarization = post->GetPolarization();
   const double w = track->GetWeight();
@@ -211,9 +220,9 @@ void GateVolumeExitCloningActor::SteppingAction(G4Step *step) {
     clone->SetPolarization(fHasRotation[k] ? fRotations[k] * polarization
                                            : polarization);
     clone->SetKineticEnergy(energy);
-    clone->SetGlobalTime(post->GetGlobalTime());
-    clone->SetLocalTime(post->GetLocalTime());
-    clone->SetProperTime(post->GetProperTime());
+    clone->SetGlobalTime(start->GetGlobalTime());
+    clone->SetLocalTime(start->GetLocalTime());
+    clone->SetProperTime(start->GetProperTime());
     clone->SetWeight(w * fWeights[k]);
     clone->SetParentID(track->GetTrackID());
     clone->SetCreatorProcess(track->GetCreatorProcess());
