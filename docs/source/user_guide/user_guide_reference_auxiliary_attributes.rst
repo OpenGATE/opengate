@@ -35,7 +35,9 @@ Example:
    phsp = sim.add_actor("PhaseSpaceActor", "phsp")
    phsp.attributes = ["KineticEnergy", aux.name]
 
-   F = gate.GateFilterBuilder()
+   from opengate.actors.filters import GateFilterBuilder
+
+   F = GateFilterBuilder()
    phsp.filter = F(aux.name) > 0
 
 
@@ -235,7 +237,9 @@ Example:
        "UnscatteredPrimaryAuxFlag",
    )
 
-   F = gate.GateFilterBuilder()
+   from opengate.actors.filters import GateFilterBuilder
+
+   F = GateFilterBuilder()
    actor.filter = F(aux.name) == 1
 
 Reference

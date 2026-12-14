@@ -43,7 +43,9 @@ You can attach filters to an actor to select which data should be processed or s
 .. code-block:: python
 
   # Create the filter factory
-  F = gate.GateFilterBuilder()
+  from opengate.actors.filters import GateFilterBuilder
+
+  F = GateFilterBuilder()
 
   # Define the filter: Accept only gammas with energy > 100 keV
   my_filter = (F.ParticleName == "gamma") & (F.KineticEnergy > 100 * keV)
@@ -98,7 +100,9 @@ only particles for which the count is strictly positive:
 
 .. code-block:: python
 
-  F = gate.GateFilterBuilder()
+  from opengate.actors.filters import GateFilterBuilder
+
+  F = GateFilterBuilder()
   phsp.filter = F(aux.name) > 0
 
 This is especially useful when a quantity depends on the track history rather
