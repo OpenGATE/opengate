@@ -47,11 +47,12 @@ void GateDigitizerDeadTimeActor::InitializeUserInfo(py::dict &user_info) {
   if (py::len(user_info) > 0 && user_info.contains("thread_sync_enabled")) {
     fThreadSyncEnabled = DictGetBool(user_info, "thread_sync_enabled");
   }
-  fGroupVolumeDepth = -1;
+  fGroupVolume.SetDepth(-1);
   fInputDigiCollectionName = DictGetStr(user_info, "input_digi_collection");
 }
 
 void GateDigitizerDeadTimeActor::BeginOfRunActionMasterThread(int run_id) {
+  fGroupVolume.Initialize(fActorName, "group_volume");
 
   fTimeSorter = std::make_unique<GateTimeSorter>(fOutputDigiCollectionName);
   fTimeSorter->Init(fInputDigiCollection);
@@ -72,7 +73,12 @@ void GateDigitizerDeadTimeActor::BeginOfRunActionMasterThread(int run_id) {
 }
 
 void GateDigitizerDeadTimeActor::SetGroupVolumeDepth(const int depth) {
-  fGroupVolumeDepth = depth;
+  fGroupVolume.SetDepth(depth);
+}
+
+void GateDigitizerDeadTimeActor::SetGroupVolumes(
+    const std::vector<std::string> &names) {
+  fGroupVolume.SetVolumes(names);
 }
 
 void GateDigitizerDeadTimeActor::DigitInitialize(
@@ -103,8 +109,9 @@ void GateDigitizerDeadTimeActor::ProcessTimeSortedDigis() {
   iter.GoToBegin();
   while (!iter.IsAtEnd()) {
 
-    const auto volHash =
-        fTimeSorterOutputVolID->get()->GetIdUpToDepthAsHash(fGroupVolumeDepth);
+    const auto *vid = fTimeSorterOutputVolID->get();
+    const auto volHash = vid->GetIdUpToDepthAsHash(
+        fGroupVolume.GetDepthOrFatal(&vid->fTouchable));
     std::optional<double> endTime{};
     auto it = fVolumeEndOfDeadTimeInterval.find(volHash);
     if (it != fVolumeEndOfDeadTimeInterval.end()) {

@@ -33,9 +33,9 @@ if __name__ == "__main__":
 
     # ----------------------------------------------------------------------------------------------------------
     readout = sim.get_actor("Singles")
-    ig = readout.GetIgnoredHitsCount()
+    ig = readout.number_of_snapped_singles
     print()
-    print(f"Nb of ignored hits : {ig}")
+    print(f"Nb of singles outside the discretize volume: {ig}")
 
     # check stats
     print()

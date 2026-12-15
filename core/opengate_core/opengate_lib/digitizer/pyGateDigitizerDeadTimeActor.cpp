@@ -19,5 +19,6 @@ void init_GateDigitizerDeadTimeActor(py::module &m) {
              GateVDigitizerWithOutputActor>(m, "GateDigitizerDeadTimeActor")
       .def(py::init<py::dict &>())
       .def("SetGroupVolumeDepth",
-           &GateDigitizerDeadTimeActor::SetGroupVolumeDepth);
+           &GateDigitizerDeadTimeActor::SetGroupVolumeDepth)
+      .def("SetGroupVolumes", &GateDigitizerDeadTimeActor::SetGroupVolumes);
 }
