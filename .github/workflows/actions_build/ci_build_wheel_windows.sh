@@ -76,7 +76,8 @@ export G4INSTALL=$G4_PREFIX/lib/cmake/Geant4
 CCACHE_VERSION=4.11.3
 mkdir -p $HOME/.ccache $HOME/ccache_bin
 curl -fsSL --retry 5 --retry-all-errors -o $HOME/ccache_bin/ccache.zip https://github.com/ccache/ccache/releases/download/v${CCACHE_VERSION}/ccache-${CCACHE_VERSION}-windows-x86_64.zip
-unzip -q -j -o $HOME/ccache_bin/ccache.zip "*/ccache.exe" -d $HOME/ccache_bin
+# extract ccache.exe with python (unzip is no longer on the windows runner)
+python -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); m = [n for n in z.namelist() if n.endswith('/ccache.exe')][0]; open(sys.argv[2], 'wb').write(z.read(m))" "$(cygpath -w $HOME/ccache_bin/ccache.zip)" "$(cygpath -w $HOME/ccache_bin/ccache.exe)"
 export CCACHE_DIR=$(cygpath -w $HOME/.ccache)
 # MSVC object files are large: ~1.1 GB for opengate_core
 export CCACHE_MAXSIZE=2G

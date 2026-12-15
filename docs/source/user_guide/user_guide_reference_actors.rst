@@ -77,7 +77,9 @@ The number of killed particle can be retrieved printing the actor object.
     print(kill_actor)
 
     # Example: Kill only electrons with energy below 10 keV in the volume
-    F = gate.GateFilterBuilder(sim)
+    from opengate.actors.filters import GateFilterBuilder
+
+    F = GateFilterBuilder()
     kill_actor.filter = (F.ParticleName == "e-") & (F.KineticEnergy < 10 * keV)
 
 Refers to the `test064 <https://github.com/OpenGATE/opengate/blob/master/opengate/tests/src/actors/test064_kill_actor_mt.py>`_ for more details.
@@ -583,7 +585,9 @@ A PhaseSpaceActor stores any set of particles reaching a given volume during the
    ]
    phsp.output_filename = "test019_hits.root"
    # Create a filter for gammas only
-   F = gate.GateFilterBuilder(sim)
+   from opengate.actors.filters import GateFilterBuilder
+
+   F = GateFilterBuilder()
    phsp.filter = F.ParticleName == "gamma"
 
 In this example, the PhaseSpaceActor will store all particles reaching the given plane. For each particle, some information will be stored, as shown in the attributes array: energy, position, name, time, etc. The list of available attribute names can be found in the file: `GateDigiAttributeList.cpp <https://github.com/OpenGATE/opengate/blob/master/core/opengate_core/opengate_lib/digitizer/GateDigiAttributeList.cpp>`_.
@@ -756,7 +760,9 @@ Once defined, this custom attribute behaves like any other standard attribute (e
 
    # Create a filter using the custom attribute name
    # Example: Keep only particles that have undergone at least one Compton scatter in the waterbox
-   F = gate.GateFilterBuilder(sim)
+   from opengate.actors.filters import GateFilterBuilder
+
+   F = GateFilterBuilder()
    phsp.filter = F(att_compt.name) > 0
 
 .. note::
@@ -1447,6 +1453,8 @@ Each clone usually reaches its own copy of the detector, placed by the user with
 A world of vacuum has a pitfall: a particle that leaves the region of one copy (e.g. scattered in its detector) flies to another copy and is counted there, which biases the counts (about +1 % in a SPECT test). Kill the particles that leave the region of each copy, e.g. with thin slabs around it and a ``KillActor``.
 
 With ``acceptance_boxes`` (one list of boxes per clone), clone k is only created if its straight line, from its position along its direction, meets one of its boxes (in the frame of the clone, i.e. after the transform). A box is a dict with ``center``, ``size`` (full lengths) and optionally ``rotation`` (3x3, box to world). The clones that cannot reach a detector are then not tracked, which can halve the time when the detectors cover a small solid angle. A clone that would reach a detector only after a scatter outside its boxes is lost: take the boxes a bit larger than the detectors (with 1 cm around the collimators of a SPECT head, the counts were 0.6-1 % lower). The number of clones not created is in ``clone.number_of_rejected_clones``.
+
+With ``clone_at="step_start"`` (default ``"exit"``), the clones start at the start of the step that leaves the volume, i.e. the last interaction or volume change inside it, instead of the exit point; each clone flies this last segment again in its own region. Use it when the regions hold something inside the hull of the attached volume, e.g. when the actor is attached to a convex envelope of the patient and a part of the detector (a cover) comes closer to the patient than the envelope: the clones then cross this part as the particle would have, and the copies of the patient need no copy of the envelope. The particle and its clones both sample the attenuation of this last segment, so the attached volume should be of low density there (air or vacuum).
 
 With ``subsets`` (a list of lists of clone indices), the particles of event i are only cloned to the clones of subset i mod (number of subsets). With ``copy_id_attribute`` (the name of an active :class:`~.opengate.auxiliary_attributes.SplitCopyIDAttribute`), each clone gets its own copy ID and a particle with a non-zero copy ID is never cloned: a clone that comes back into the attached volume is not cloned again.
 

@@ -727,6 +727,12 @@ class PolyhedraVolume(RepeatableVolume, solids.PolyhedraSolid):
     """
 
 
+class ExtrudedVolume(RepeatableVolume, solids.ExtrudedSolid):
+    """
+    Volume with the shape of a polygon extruded along z.
+    """
+
+
 class SphereVolume(RepeatableVolume, solids.SphereSolid):
     """
     Volume with a sphere or spherical shell shape.
@@ -2080,6 +2086,7 @@ process_cls(BoxVolume)
 process_cls(HexagonVolume)
 process_cls(ConsVolume)
 process_cls(PolyhedraVolume)
+process_cls(ExtrudedVolume)
 process_cls(SphereVolume)
 process_cls(EllipsoidVolume)
 process_cls(TrapVolume)
