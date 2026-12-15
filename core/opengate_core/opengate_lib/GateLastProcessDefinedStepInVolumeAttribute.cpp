@@ -51,17 +51,25 @@ GateLastProcessDefinedStepInVolumeAttribute::GetInteractionInCurrentStep(
 std::string GateLastProcessDefinedStepInVolumeAttribute::GetSValue(
     const G4Step *step) const {
   if (step == nullptr)
-    return "Transportation";
+    return "NotVisited";
   // the current step first (actors read it before SteppingAction)
   const auto *process = GetInteractionInCurrentStep(step);
   if (process != nullptr)
     return process->GetProcessName();
   return GetStoredTrackDataValue<GateStringTrackData, std::string>(
-      step, "Transportation");
+      step,
+      IsStepInVolume(step, fVolumeName) ? "Transportation" : "NotVisited");
 }
 
 void GateLastProcessDefinedStepInVolumeAttribute::SteppingAction(
     const G4Step *step) {
+  // Record the first visit without overwriting an earlier interaction or
+  // a process inherited from the parent track.
+  if (IsStepInVolume(step, fVolumeName) &&
+      GetTrackData<GateStringTrackData>(step->GetTrack()) == nullptr) {
+    SetStoredTrackDataValue<GateStringTrackData, std::string>(step->GetTrack(),
+                                                              "Transportation");
+  }
   const auto *process = GetInteractionInCurrentStep(step);
   if (process != nullptr) {
     SetStoredTrackDataValue<GateStringTrackData, std::string>(

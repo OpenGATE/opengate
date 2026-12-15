@@ -150,6 +150,9 @@ configured volume hierarchy for the current track.
 The process of a step is the process that limited this step (post-step
 point). The value read for a step includes this step, whether it is read by
 an actor, a filter or a digitizer.
+The value is ``NotVisited`` until the track has a step in the volume
+hierarchy, and ``Transportation`` when the track has been in it without an
+interaction.
 
 The user must provide:
 
