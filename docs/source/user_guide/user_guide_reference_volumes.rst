@@ -273,6 +273,28 @@ Description
 
 CSG volumes have a shape that can be analytically described and parametrised, such as a sphere, a cone, a box. GATE provides the CSG volumes implemented in Geant4. They can be repeated.
 
+The ``ExtrudedVolume`` (``G4ExtrudedSolid``) is a polygon extruded along z. The polygon is a list of vertices (x, y), in order (either direction); it can be non-convex. By default there are two z sections, without offset and with scale 1: the volume is a right prism (Figure 1a), which Geant4 navigates with the planes of its sides (fast, above all when the polygon is convex). With more sections, the polygon can be shifted (``offsets``) and scaled (``scales``) at each section (Figure 1b).
+
+.. code:: python
+
+   cm = gate.g4_units.cm
+   prism = sim.add_volume("ExtrudedVolume", "prism")
+   prism.polygon = [[-4 * cm, -3 * cm], [-5 * cm, 1 * cm], [-2 * cm, 4 * cm],
+                    [3 * cm, 3.5 * cm], [5 * cm, 0], [3 * cm, -3.5 * cm]]
+   prism.z = [-3 * cm, 3 * cm]
+   # optional: more sections, with an offset (x, y) and a scale for each
+   # prism.z = [-3 * cm, 0, 3 * cm]
+   # prism.offsets = [[0, 0], [1 * cm, 0], [0, 1 * cm]]
+   # prism.scales = [1, 0.6, 0.9]
+
+A typical use is a convex envelope around a CT image: the 2D convex hull of its non-air voxels, projected along z, extruded over the length of the image (Figure 1c). It is much closer to the patient than the bounding box of the image, e.g. as the volume whose exit triggers the cloning of the :class:`~.opengate.actors.biasingactors.VolumeExitCloningActor`.
+
+.. image:: ../figures/extruded_volume.png
+   :target: ../_images/extruded_volume.png
+   :alt: ExtrudedVolume: sections, offsets, scales, and a convex envelope of a CT (click to enlarge)
+
+**Figure 1.** ExtrudedVolume. (a) A polygon (orange) extruded between two z sections: a right prism. (b) Three sections, each with an offset and a scale of the polygon. (c) Top view of a CT slice (grey: non-air voxels, body and couch): the convex envelope (blue, 18 vertices, about a third of the area of the bounding box of the image, dashed). Click on the figure to enlarge it.
+
 Reference
 ~~~~~~~~~
 
@@ -280,6 +302,7 @@ Reference
 .. autoclass:: opengate.geometry.volumes.HexagonVolume
 .. autoclass:: opengate.geometry.volumes.ConsVolume
 .. autoclass:: opengate.geometry.volumes.PolyhedraVolume
+.. autoclass:: opengate.geometry.volumes.ExtrudedVolume
 .. autoclass:: opengate.geometry.volumes.SphereVolume
 .. autoclass:: opengate.geometry.volumes.TrapVolume
 .. autoclass:: opengate.geometry.volumes.TrdVolume
