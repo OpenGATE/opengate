@@ -175,7 +175,11 @@ class HexagonSolid(SolidBase):
         ),
         "radius": (
             0.15 * g4_units.cm,
-            {"doc": "Radius from the center to corners."},
+            {
+                "doc": "Distance from the center to the middle of a side "
+                "(half the size across the flats, as G4Polyhedra). "
+                "A corner is on the local x axis."
+            },
         ),
     }
 
@@ -186,8 +190,9 @@ class HexagonSolid(SolidBase):
         num_side = 6
         num_zplanes = 2
         zplane = [-self.height / 2, self.height / 2]
-        radius_inner = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-        radius_outer = [self.radius] * num_side
+        # one value per z plane
+        radius_inner = [0.0] * num_zplanes
+        radius_outer = [self.radius] * num_zplanes
 
         return g4.G4Polyhedra(
             self.name,
