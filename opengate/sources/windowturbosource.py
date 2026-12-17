@@ -8,6 +8,7 @@ import numpy as np
 from ..logger import logger
 import os
 import json
+from ..utility import g4_units, validate_color
 
 
 def _wts_direction_parameters():
@@ -220,11 +221,16 @@ class WTSVisualizationValidator(VisualizationValidator):
             b.window_run_id = [b.window_run_id]
 
         if not isinstance(b.window_color, list):
-            self.validate_color(b.window_color, f"{self.context_name}.window_color[0]")
+            validate_color(
+                b.window_color,
+                f"For visualization of window of source {parent_obj.name}: ",
+            )
             b.window_color = [b.window_color] * self.max_list_length
         else:
             for i, color in enumerate(b.window_color):
-                self.validate_color(color, f"{self.context_name}.window_color[{i}]")
+                validate_color(
+                    b.color, f"For visualization of source {parent_obj.name}: "
+                )
             self.validate_list_length(
                 b.window_color, f"{self.context_name}.window_color"
             )
@@ -358,7 +364,7 @@ class WindowTurboSource(GenericSource):
             fatal(
                 f"Invalid timing interval index {timing_interval_index}. Must be between 0 and {len(self.simulation.run_timing_intervals) - 1}."
             )
-        self._visu_validator.validate_color(color)
+        validate_color(color, f"For visualization of window of {self.name}")
         if isinstance(color, str):
             color = color.lower()
         self.visualization.window_color.append(color)
