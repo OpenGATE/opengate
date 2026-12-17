@@ -15,6 +15,6 @@ void init_GateHitsAdderActor(py::module &m) {
              std::unique_ptr<GateDigitizerAdderActor, py::nodelete>,
              GateVDigitizerWithOutputActor>(m, "GateDigitizerAdderActor")
       .def(py::init<py::dict &>())
-      .def("SetGroupVolumeDepth",
-           &GateDigitizerAdderActor::SetGroupVolumeDepth);
+      .def("SetGroupVolumeDepth", &GateDigitizerAdderActor::SetGroupVolumeDepth)
+      .def("SetGroupVolumes", &GateDigitizerAdderActor::SetGroupVolumes);
 }

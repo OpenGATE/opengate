@@ -19,8 +19,13 @@ namespace py = pybind11;
  * Create a collection of "Singles". Perform a GateDigitizerAdderActor +
  * discretization of the final position.
  *
- * The final position is computed according to the center of the given volume
- *
+ * The final position is the centre of the discretize volume that contains
+ * it. The discretize volumes are one or several volumes (e.g. two crystal
+ * types at different depths in the tree). Every hit must be inside one of
+ * them, or the simulation stops. When the final position is not inside a
+ * discretize volume (e.g. a centroid in the gap between two crystals), the
+ * single goes to the centre of the nearest discretize volume among those of
+ * its hits, and is counted.
  */
 
 class GateDigiAdderInVolume;
@@ -45,17 +50,20 @@ public:
   // (after last run)
   void EndOfSimulationWorkerAction(const G4Run * /*lastRun*/) override;
 
-  void SetDiscretizeVolumeDepth(int depth);
+  void SetDiscretizeVolumes(const std::vector<std::string> &names);
 
-  unsigned long GetIgnoredHitsCount() const { return fIgnoredHitsCount; }
+  // Number of singles whose final position was outside the discretize volume
+  unsigned long GetNumberOfSnappedSingles() const {
+    return fNumberOfSnappedSingles;
+  }
 
 protected:
-  size_t fDiscretizeVolumeDepth;
-  unsigned long fIgnoredHitsCount; // global instance
+  GateVolumeDepthSelector fDiscretizeVolume;
+  unsigned long fNumberOfSnappedSingles; // global instance
 
   struct threadLocalReadoutT {
     G4Navigator *fNavigator = nullptr;
-    unsigned long fIgnoredHitsCount; // thread local instance
+    unsigned long fNumberOfSnappedSingles = 0; // thread local instance
   };
   G4Cache<threadLocalReadoutT> fThreadLocalReadoutData;
 };

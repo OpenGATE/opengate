@@ -841,6 +841,15 @@ class VolumeExitCloningActor(ActorBase, g4.GateVolumeExitCloningActor):
     ``rotation`` (3x3, box to world). Take the boxes a bit larger than the
     detectors: a clone that would reach a detector after a scatter in the air
     is lost (a small bias).
+
+    With ``clone_at="step_start"``, the clones start at the start of the step
+    that leaves the volume (the last interaction or volume change inside it)
+    instead of the exit point: each clone flies this last segment again in its
+    own region. Use it when a region holds something inside the hull of the
+    attached volume (e.g. a part of a detector inside a convex envelope of the
+    patient): the clones then cross it as the particle would have. The particle
+    and its clones both sample the attenuation along this segment: keep the
+    attached volume of low density there (air or vacuum).
     """
 
     # hints for IDE
@@ -852,6 +861,7 @@ class VolumeExitCloningActor(ActorBase, g4.GateVolumeExitCloningActor):
     min_energy: float
     max_energy: float
     keep_original: bool
+    clone_at: str
     copy_id_attribute: str
     acceptance_boxes: list
 
@@ -905,6 +915,15 @@ class VolumeExitCloningActor(ActorBase, g4.GateVolumeExitCloningActor):
             False,
             {
                 "doc": "If True, the cloned particle is not killed.",
+            },
+        ),
+        "clone_at": (
+            "exit",
+            {
+                "doc": "Start point of the clones: 'exit', where the particle leaves the "
+                "volume, or 'step_start', the start of the step that leaves it (the clones "
+                "fly this last segment again in their region).",
+                "allowed_values": ("exit", "step_start"),
             },
         ),
         "copy_id_attribute": (

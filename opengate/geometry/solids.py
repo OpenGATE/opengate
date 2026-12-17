@@ -175,7 +175,11 @@ class HexagonSolid(SolidBase):
         ),
         "radius": (
             0.15 * g4_units.cm,
-            {"doc": "Radius from the center to corners."},
+            {
+                "doc": "Distance from the center to the middle of a side "
+                "(half the size across the flats, as G4Polyhedra). "
+                "A corner is on the local x axis."
+            },
         ),
     }
 
@@ -186,8 +190,9 @@ class HexagonSolid(SolidBase):
         num_side = 6
         num_zplanes = 2
         zplane = [-self.height / 2, self.height / 2]
-        radius_inner = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-        radius_outer = [self.radius] * num_side
+        # one value per z plane
+        radius_inner = [0.0] * num_zplanes
+        radius_outer = [self.radius] * num_zplanes
 
         return g4.G4Polyhedra(
             self.name,
@@ -295,6 +300,48 @@ class PolyhedraSolid(SolidBase):
             self.zplane,
             self.radius_inner,
             self.radius_outer,
+        )
+
+
+class ExtrudedSolid(SolidBase):
+    """
+    A polygon extruded along z (G4ExtrudedSolid): z sections, each with an
+    offset (x, y) and a scale of the polygon. With 2 sections, no offset and
+    scale 1 (the defaults), a right prism: Geant4 navigates it with the
+    planes of its sides (fast, above all when the polygon is convex).
+    https://geant4-userdoc.web.cern.ch/UsersGuides/ForApplicationDeveloper/html/Detector/Geometry/geomSolids.html
+    """
+
+    user_info_defaults = {
+        "polygon": (
+            [[-1 * g4_units.cm, -1 * g4_units.cm], [-1 * g4_units.cm, 1 * g4_units.cm],
+             [1 * g4_units.cm, 1 * g4_units.cm], [1 * g4_units.cm, -1 * g4_units.cm]],
+            {"doc": "The vertices (x, y) of the polygon, in order (either direction)."},
+        ),  # fmt: skip
+        "z": (
+            [-1 * g4_units.cm, 1 * g4_units.cm],
+            {"doc": "The z of the sections, increasing."},
+        ),
+        "offsets": (
+            None,
+            {"doc": "The offset (x, y) of the polygon at each z section (None: 0)."},
+        ),
+        "scales": (
+            None,
+            {"doc": "The scale of the polygon at each z section (None: 1)."},
+        ),
+    }
+
+    def build_solid(self):
+        n = len(self.z)
+        offsets = self.offsets if self.offsets is not None else [[0, 0]] * n
+        scales = self.scales if self.scales is not None else [1.0] * n
+        return g4.G4ExtrudedSolid(
+            self.name,
+            [tuple(map(float, p)) for p in self.polygon],
+            [float(x) for x in self.z],
+            [tuple(map(float, p)) for p in offsets],
+            [float(x) for x in scales],
         )
 
 
@@ -748,6 +795,7 @@ process_cls(BoxSolid)
 process_cls(HexagonSolid)
 process_cls(ConsSolid)
 process_cls(PolyhedraSolid)
+process_cls(ExtrudedSolid)
 process_cls(SphereSolid)
 process_cls(EllipsoidSolid)
 process_cls(TrapSolid)

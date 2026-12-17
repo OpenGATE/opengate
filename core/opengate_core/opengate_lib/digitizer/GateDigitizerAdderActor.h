@@ -10,6 +10,7 @@
 
 #include "GateDigiAttributePolicies.h"
 #include "GateVDigitizerWithOutputActor.h"
+#include "GateVolumeDepthSelector.h"
 #include <G4Cache.hh>
 #include <cstdint> // Required for uint64_t
 #include <memory>
@@ -68,6 +69,8 @@ public:
 
   void SetGroupVolumeDepth(int depth);
 
+  void SetGroupVolumes(const std::vector<std::string> &names);
+
 protected:
   // A compact key for grouping hits.
   // It combines the volume ID (as a hash of the depth-specific string)
@@ -88,7 +91,7 @@ protected:
     }
   };
 
-  int fGroupVolumeDepth;
+  GateVolumeDepthSelector fGroupVolume;
   AdderPolicy fPolicy;
   bool fTimeDifferenceFlag;
   bool fNumberOfHitsFlag;
@@ -107,7 +110,9 @@ protected:
   void DigitInitialize(
       const std::vector<std::string> &attributes_not_in_filler) override;
 
-  void AddDigiPerVolume() const;
+  // Add the current hit to the digi of its volume; returns that digi
+  // (nullptr if the hit has no deposited energy)
+  GateDigiAdderInVolume *AddDigiPerVolume() const;
 
   // During computation (thread local)
   struct threadLocalT {

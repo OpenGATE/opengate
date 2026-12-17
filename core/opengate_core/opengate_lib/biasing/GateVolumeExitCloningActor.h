@@ -40,6 +40,13 @@ class GateSplitCopyIDAttribute;
  * own copy ID and a particle with a non-zero copy ID is never cloned: a clone
  * that comes back into the attached volume is not cloned again.
  *
+ * Start point (option clone_at): "exit" (default), the clones start where
+ * the particle leaves the volume; "step_start", they start at the start of
+ * the step that leaves it (the last point of interaction or of volume change
+ * inside the attached volume, same direction and energy): each clone then
+ * flies this last segment again in its own region, and meets what its region
+ * holds there (e.g. a detector part inside the hull of the attached volume).
+ *
  * Acceptance (option acceptance_boxes): for each clone, a list of oriented
  * boxes (in the frame of the clone, after the transform). The clone is
  * created only if its straight line (from its position, along its direction)
@@ -73,6 +80,7 @@ protected:
   double fMinEnergy{0};
   double fMaxEnergy{0};
   bool fKeepOriginal{false};
+  bool fCloneAtStepStart{false};
 
   // one per clone
   std::vector<G4ThreeVector> fTranslations;

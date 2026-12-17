@@ -381,7 +381,7 @@ def read_mac_file_to_commands(filename):
     # read a file located into the 'mac' folder of the source code
     # return a list of commands
     resource_package = __package__
-    with resources.open_text(f"{resource_package}.mac", filename) as f:
+    with resources.files(f"{resource_package}.mac").joinpath(filename).open("r") as f:
         c = f.read()
         commands = []
         for s in c.split("\n"):

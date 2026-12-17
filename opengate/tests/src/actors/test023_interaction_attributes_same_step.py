@@ -12,7 +12,8 @@ attributes before the stepping action). The expected values are rebuilt from
 the steps (ProcessDefinedStep = process that limited the step, PostPosition):
 - counter: number of compt steps up to the current step (included);
 - last process in the water: process of the last non-Transportation step in
-  the water up to the current step (included), "Transportation" if none;
+  the water up to the current step (included), "Transportation" if none,
+  "NotVisited" before the first step in the water;
 - last interaction position in the water: PostPosition of this step, NaN if none.
 """
 
@@ -92,18 +93,20 @@ def expected_values(df):
     pre = df[["PrePosition_X", "PrePosition_Y", "PrePosition_Z"]].to_numpy()
     in_water = np.all(np.abs(pre) <= 10 * cm + 1e-6, axis=1)
     interaction = in_water & (process != "Transportation")
-    last_process = np.full(len(df), "Transportation", dtype=object)
+    last_process = np.full(len(df), "NotVisited", dtype=object)
     nan = np.nan
     last_position = np.full((len(df), 3), nan)
     post = df[["PostPosition_X", "PostPosition_Y", "PostPosition_Z"]].to_numpy()
     prev_key = None
-    current_p = "Transportation"
+    current_p = "NotVisited"
     current_x = np.array([nan, nan, nan])
     for i, k in enumerate(zip(df.EventID, df.TrackID)):
         if k != prev_key:
-            current_p = "Transportation"
+            current_p = "NotVisited"
             current_x = np.array([nan, nan, nan])
             prev_key = k
+        if in_water[i] and current_p == "NotVisited":
+            current_p = "Transportation"
         if interaction[i]:
             current_p = process[i]
             current_x = post[i]
@@ -137,10 +140,15 @@ if __name__ == "__main__":
     is_ok = is_ok and b
 
     nb = int((df.last_process.to_numpy() == last_process).sum())
-    nb_int = int((last_process != "Transportation").sum())
-    b = nb == n and nb_int > 0
+    nb_int = int(
+        np.isin(last_process, ["Transportation", "NotVisited"], invert=True).sum()
+    )
+    nb_nv = int((last_process == "NotVisited").sum())
+    b = nb == n and nb_int > 0 and nb_nv > 0
     utility.print_test(
-        b, f"LastProcessDefinedStepInVolume: {nb}/{n} as expected ({nb_int} set)"
+        b,
+        f"LastProcessDefinedStepInVolume: {nb}/{n} as expected "
+        f"({nb_int} set, {nb_nv} NotVisited)",
     )
     is_ok = is_ok and b
 
