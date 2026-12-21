@@ -32,6 +32,7 @@ def protonct(
     sim.g4_verbose = False
     sim.progress_bar = verbose
     sim.number_of_threads = 1
+    sim.output_dir = output
 
     sim.run_timing_intervals = [[j * sec, (j + 1) * sec] for j in range(projections)]
 
@@ -152,7 +153,7 @@ def protonct(
             "Position",
             "Direction",
         ]
-        phase_space.output_filename = f"{output}/PhaseSpace{name}.root"
+        phase_space.output_filename = f"PhaseSpace{name}.root"
 
         F = gate.actors.filters.GateFilterBuilder()
         phase_space.filter = F.ParticleName == "proton"
@@ -162,6 +163,6 @@ def protonct(
 
     # Particle stats
     stat = sim.add_actor("SimulationStatisticsActor", "stat")
-    stat.output_filename = f"{output}/protonct.txt"
+    stat.output_filename = "protonct.txt"
 
     sim.run(start_new_process=True)
