@@ -179,8 +179,11 @@ void GateDigitizerProjectionActor::ProcessSlice(const size_t slice,
   const auto &weights = *l.fInputWeights[channel];
   ImageType::PointType point;
   ImageType::IndexType pindex;
-  const auto current_event_id =
-      G4RunManager::GetRunManager()->GetCurrentEvent()->GetEventID();
+  // At the end of a run, the digis released by an upstream time-sorting actor
+  // (dead time, pileup) are processed without a current event. They come from
+  // several events: for the squared image, they count as one event (id -1).
+  const auto *event = G4RunManager::GetRunManager()->GetCurrentEvent();
+  const auto current_event_id = event != nullptr ? event->GetEventID() : -1;
 
   // loop on channels
   for (size_t i = begin; i < end; i++) {
