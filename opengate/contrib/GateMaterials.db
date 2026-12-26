@@ -698,16 +698,16 @@ Gypsum: d=2.32 g/cm3 ; n=4 ; state=solid
         +el: name=Calcium    ; f=0.232797
 
 Concrete: d=2.35 g/cm3 ; n=10 ; state=solid
-        +el: name=Hydrogen   ; f=0.0527
-        +el: name=Oxygen     ; f=0.4746
-        +el: name=Sodium     ; f=0.0162
-        +el: name=Magnesium  ; f=0.0024
-        +el: name=Aluminium  ; f=0.0433
-        +el: name=Silicon    ; f=0.3008
+        +el: name=Hydrogen   ; f=0.0056
+        +el: name=Oxygen     ; f=0.4981
+        +el: name=Sodium     ; f=0.0171
+        +el: name=Magnesium  ; f=0.0026
+        +el: name=Aluminium  ; f=0.0457
+        +el: name=Silicon    ; f=0.3151
         +el: name=Sulfur     ; f=0.0013
-        +el: name=Potassium  ; f=0.0182
-        +el: name=Calcium    ; f=0.0787
-        +el: name=Iron       ; f=0.0118
+        +el: name=Potassium  ; f=0.0192
+        +el: name=Calcium    ; f=0.0829
+        +el: name=Iron       ; f=0.0124
 
 Concrete2: d=3.50 g/cm3 ; n=10 ; state=solid
         +el: name=Hydrogen   ; f=0.010000
