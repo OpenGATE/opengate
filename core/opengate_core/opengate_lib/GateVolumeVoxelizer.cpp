@@ -19,13 +19,15 @@
 #include <G4PhysicalVolumeStore.hh>
 #include <itkImageRegionIteratorWithIndex.h>
 
+#include <memory>
+
 GateVolumeVoxelizer::GateVolumeVoxelizer() { fImage = ImageType::New(); }
 
 void GateVolumeVoxelizer::Voxelize() {
   // get navigator for world
   auto pvs = G4PhysicalVolumeStore::GetInstance();
   auto world = pvs->GetVolume("world");
-  auto nav = new G4Navigator();
+  auto nav = std::make_unique<G4Navigator>();
   nav->SetWorldVolume(world);
 
   // init to loop the image
