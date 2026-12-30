@@ -24,5 +24,6 @@ void init_GateVolumeVoxelizer(py::module &m) {
                                      self.fIndexIsoCenter[2]};
              return c;
            })
-      .def("Voxelize", &GateVolumeVoxelizer::Voxelize);
+      .def("Voxelize", &GateVolumeVoxelizer::Voxelize,
+           py::arg("number_of_threads") = 1);
 }

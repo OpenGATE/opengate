@@ -10,6 +10,15 @@
 
 #include <itkImage.h>
 
+#include <atomic>
+#include <map>
+#include <mutex>
+#include <string>
+
+namespace indicators {
+class ProgressBar;
+}
+
 class GateVolumeVoxelizer {
 public:
   GateVolumeVoxelizer();
@@ -18,10 +27,23 @@ public:
   typename ImageType::Pointer fImage;
   typedef itk::ContinuousIndex<float, 3> ContinuousIndexType;
 
-  void Voxelize();
+  void Voxelize(int numberOfThreads = 1);
 
   std::map<std::string, unsigned char> fLabels;
   ContinuousIndexType fIndexIsoCenter;
+
+private:
+  using Label = ImageType::PixelType;
+  static constexpr std::size_t chunkSize = 1024;
+
+  struct ParallelContext {
+    std::atomic<std::size_t> nextOffset{0};
+    std::mutex mutex;
+  };
+
+  void VoxelizeMT(int numberOfThreads);
+  void TraverseParallel(ParallelContext &context, indicators::ProgressBar &bar,
+                        int workers);
 };
 
 #endif // GateVolumeVoxelizer_h
