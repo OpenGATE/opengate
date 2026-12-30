@@ -3107,8 +3107,11 @@ class Simulation(GateObject):
         margin=0,
         filename=None,
         return_path=False,
+        number_of_threads=1,
     ):
-        return voxelize_geometry(self, extent, spacing, margin, filename, return_path)
+        return voxelize_geometry(
+            self, extent, spacing, margin, filename, return_path, number_of_threads
+        )
 
     def initialize_source_before_g4_engine(self):
         """

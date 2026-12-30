@@ -1,5 +1,6 @@
 from pathlib import Path
 import json
+from numbers import Integral
 import random
 import string
 import itk
@@ -35,6 +36,7 @@ def voxelize_geometry(
     margin=0,
     filename=None,
     return_path=False,
+    number_of_threads=1,
 ):
     """Create a voxelized three-dimensional representation of the simulation geometry.
 
@@ -53,11 +55,25 @@ def voxelize_geometry(
         filename (str, optional): The filename/path to which the voxelized image and labels are written.
             Suffix added automatically. Path can be relative to the global output directory of the simulation.
         return_path (bool): Return the absolute path where the voxelized image was written?
+        number_of_threads (int): Number of voxelization threads (default 1).
+            With multiple threads, label indices may vary between runs.
+            Use the returned dictionary to interpret each image.
 
     Returns:
         dict, itk image, (path): A dictionary containing the label to volume LUT; the voxelized geometry;
             optionally: the absolute path where the image was written, if applicable.
     """
+    if isinstance(number_of_threads, bool) or not isinstance(
+        number_of_threads, Integral
+    ):
+        raise TypeError("number_of_threads must be an integer")
+    if not 1 <= number_of_threads <= np.iinfo(np.intc).max:
+        raise ValueError(
+            "number_of_threads must be a positive integer within the int range"
+        )
+    if number_of_threads > 1 and not g4.GateInfo.get_G4MULTITHREADED():
+        raise RuntimeError("Parallel voxelization requires multithreaded Geant4")
+
     # collect volumes which are directly underneath the world/parallel worlds
     if extent in ("auto", "Auto"):
         sim.volume_manager.update_volume_tree_if_needed()
@@ -66,7 +82,7 @@ def voxelize_geometry(
             extent.extend(list(pw.children))
 
     labels, image = dispatch_to_subprocess(
-        compute_voxelized_geometry, sim, extent, spacing, margin
+        compute_voxelized_geometry, sim, extent, spacing, margin, int(number_of_threads)
     )
 
     if filename is not None:
@@ -154,7 +170,7 @@ def write_voxelized_geometry(
     }
 
 
-def compute_voxelized_geometry(sim, extent, spacing, margin):
+def compute_voxelized_geometry(sim, extent, spacing, margin, number_of_threads=1):
     """Method which returns a voxelized image of the simulation geometry
     given the extent, spacing and margin.
     The voxelization does not check which volume is voxelized.
@@ -188,7 +204,7 @@ def compute_voxelized_geometry(sim, extent, spacing, margin):
         se.initialize()
         vox = g4.GateVolumeVoxelizer()
         update_image_py_to_cpp(image, vox.fImage, False)
-        vox.Voxelize()
+        vox.Voxelize(number_of_threads)
         image = get_py_image_from_cpp_image(vox.fImage)
         labels = vox.fLabels
         for key in labels.keys():
