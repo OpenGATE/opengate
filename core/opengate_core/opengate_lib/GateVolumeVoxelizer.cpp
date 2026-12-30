@@ -52,9 +52,7 @@ void GateVolumeVoxelizer::Voxelize() {
 
   // Find isocenter
   fIndexIsoCenter = GateVolumeVoxelizer::ContinuousIndexType();
-  point[0] = 0;
-  point[1] = 0;
-  point[3] = 0;
+  point.Fill(0);
   fImage->TransformPhysicalPointToContinuousIndex(point, fIndexIsoCenter);
 
   // main loop
