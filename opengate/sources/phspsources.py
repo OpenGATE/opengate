@@ -97,7 +97,9 @@ class PhaseSpaceSourceGenerator:
         if tid < 0:
             # no entry start needed for master thread
             return 0
-        n_threads = g4.GetNumberOfRunningWorkerThreads()
+        # not g4.GetNumberOfRunningWorkerThreads(): it counts the workers already
+        # started, and some may still be starting when this one is initialized
+        n_threads = self.phsp_source.simulation.number_of_threads
         if isinstance(entry_start, numbers.Number):
             fatal(f"entry_start must be a list in multi-thread mode")
         if len(entry_start) != n_threads:
