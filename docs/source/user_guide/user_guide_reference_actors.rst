@@ -1119,6 +1119,8 @@ If the rate is very high, the detector can become fully paralyzed because each n
 
 The actor internally time-sorts its input digis using a buffer window controlled by `sorting_time` before applying the dead time logic.
 This is necessary to correctly handle events from different threads or runs that may arrive out of order.
+The digis still in the buffer at the end of a run are released then, and processed by the following modules
+(e.g. energy windows and projection, as in a SPECT digitizer: see test100_deadtime_actor_projection).
 
 .. code-block:: python
 
