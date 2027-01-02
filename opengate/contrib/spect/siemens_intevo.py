@@ -4,6 +4,7 @@ from opengate.geometry.volumes import RepeatParametrisedVolume, BoxVolume
 from opengate.actors.digitizers import *
 from opengate.managers import Simulation
 from opengate.utility import g4_units
+from opengate.exception import fatal
 from opengate.contrib.spect.spect_helpers import (
     get_volume_bounding_box_coordinate_in_frame,
     get_default_energy_windows,
@@ -81,7 +82,9 @@ def update_geometrical_parameters(store_to_file=False):
     return p
 
 
-def add_spect_head(sim, name="spect", collimator_type="lehr", debug=False):
+def add_spect_head(
+    sim, name="spect", collimator_type="lehr", debug=False, collimator_gap=0
+):
     """
     Collimator:
     - False or "none" : no collimator
@@ -94,6 +97,13 @@ def add_spect_head(sim, name="spect", collimator_type="lehr", debug=False):
     Collimator HE:   High Energy General Purpose   (for I131)
 
     By default, a translation is set such as the shielding_front is at position 0.
+
+    collimator_gap (length, default 0): moves the collimator toward the source by
+    this distance. This adds an air gap between the collimator and the crystal; the
+    shielding, the crystal and the head position do not move. It may stand for
+    elements not in the model (e.g. a cover or touch pad in front of the collimator),
+    since a larger collimator-to-crystal distance widens the PSF without changing
+    the sensitivity.
     """
     f = pathlib.Path(__file__).parent.resolve()
     fdb = f"{f}/spect_siemens_intevo_materials.db"
@@ -111,6 +121,8 @@ def add_spect_head(sim, name="spect", collimator_type="lehr", debug=False):
 
     # collimator
     colli = add_collimator(sim, head, collimator_type, debug)
+    if collimator_gap != 0:
+        set_collimator_gap(head, colli, collimator_gap)
 
     # crystal
     crystal = add_crystal(sim, head)
@@ -128,6 +140,25 @@ def add_spect_head(sim, name="spect", collimator_type="lehr", debug=False):
     head.translation = [0, r, 0]
 
     return head, colli, crystal
+
+
+def set_collimator_gap(head, colli, gap):
+    """
+    Move the collimator toward the source (-x in the head frame) by gap (a length).
+    The collimator must stay inside the head box.
+    """
+    t = list(colli.translation)
+    t[0] -= gap
+    front = -t[0] + colli.size[0] / 2
+    if front > head.size[0] / 2 or gap < 0:
+        mm = g4_units.mm
+        max_gap = (head.size[0] / 2 + colli.translation[0] - colli.size[0] / 2) / mm
+        fatal(
+            f"collimator_gap = {gap / mm} mm is not possible: the gap must be "
+            f"between 0 and {max_gap:.2f} mm for the collimator {colli.name} "
+            f"to stay inside the head box."
+        )
+    colli.translation = t
 
 
 def add_head_box(sim, name):
