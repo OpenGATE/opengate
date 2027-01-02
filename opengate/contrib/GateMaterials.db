@@ -297,10 +297,9 @@ Plastic:  d=1.18 g/cm3 ; n=3; state=solid
         +el: name=Hydrogen   ; n=8
         +el: name=Oxygen     ; n=2
 
-Paraffine:  d=0.8 g/cm3 ; n=3; state=solid
-        +el: name=Carbon     ; n=5
-        +el: name=Hydrogen   ; n=8
-        +el: name=Oxygen     ; n=2
+Paraffine:  d=0.8 g/cm3 ; n=2; state=solid
+        +el: name=Carbon     ; n=25
+        +el: name=Hydrogen   ; n=52
 
 EJ230: d=1.023 g/cm3 ; n=2; state=solid
         +el: name=Carbon     ; n=10
@@ -446,13 +445,18 @@ Adipose: d=0.92 g/cm3 ; n=6
         +el: name=Phosphor  ; f=0.002
         +el: name=Calcium   ; f=0.001
 
-Epidermis: d=0.92 g/cm3 ; n=6
-        +el: name=Hydrogen   ; f=0.120
-        +el: name=Carbon     ; f=0.640
-        +el: name=Nitrogen   ; f=0.008
-        +el: name=Oxygen     ; f=0.229
-        +el: name=Phosphor   ; f=0.002
-        +el: name=Calcium    ; f=0.001
+Epidermis: d=1.1 g/cm3 ; n=11
+        +el: name=Hydrogen   ; f=0.1006
+        +el: name=Carbon     ; f=0.2283
+        +el: name=Nitrogen   ; f=0.0464
+        +el: name=Oxygen     ; f=0.6190
+        +el: name=Sodium     ; f=0.0001
+        +el: name=Magnesium  ; f=0.0001
+        +el: name=Phosphor   ; f=0.0003
+        +el: name=Sulfur     ; f=0.0016
+        +el: name=Chlorine   ; f=0.0027
+        +el: name=Potassium  ; f=0.0008
+        +el: name=Calcium    ; f=0.0001
 
 Hypodermis: d=0.92 g/cm3 ; n=6
         +el: name=Hydrogen   ; f=0.120
@@ -741,10 +745,18 @@ Steel: d=7.86 g/cm3; n=3; state=solid
         +el: name=Manganese  ; f=0.005
         +el: name=Iron       ; f=0.993
 
-GlassFiber: d=2.6 g/cm3; n=3; state=solid
-        +el: name=Hydrogen   ; f=0.080538
-        +el: name=Carbon     ; f=0.599848
-        +el: name=Oxygen     ; f=0.319614
+GlassFiber: d=2.57 g/cm3; n=11; state=solid
+        +el: name=Boron      ; f=0.0228
+        +el: name=Oxygen     ; f=0.4720
+        +el: name=Fluorine   ; f=0.0049
+        +el: name=Sodium     ; f=0.0073
+        +el: name=Magnesium  ; f=0.0148
+        +el: name=Aluminium  ; f=0.0725
+        +el: name=Silicon    ; f=0.2471
+        +el: name=Potassium  ; f=0.0081
+        +el: name=Calcium    ; f=0.1434
+        +el: name=Titanium   ; f=0.0044
+        +el: name=Iron       ; f=0.0027
 
 Polystyrene: d=0.05 g/cm3 ; n=2 ; state=solid
         +el: name=Hydrogen   ; n=8
